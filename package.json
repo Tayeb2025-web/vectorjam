@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 4761 --strictPort",
-    "test": "node --test tests/library.test.mjs",
+    "test": "node --test",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1 --port 4761 --strictPort"
   },

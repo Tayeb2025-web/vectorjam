@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react'
 import {
-  ArrowDownToLine, ArrowUpDown, Check, ChevronDown, ChevronRight, CircleHelp, Clock, Copy, Ellipsis, ExternalLink,
+  ArrowDownToLine, ArrowUpDown, Check, ChevronDown, ChevronRight, CircleHelp, Clock, Cloud, Copy, Ellipsis, ExternalLink,
   File, Files, FolderClosed, FolderInput, FolderOpen, FolderPlus, Grid2X2, HardDrive, History, Import, LayoutGrid,
   LibraryBig, Link2, List, Menu, Moon, Palette, Pencil, Plus, RotateCcw, Search, Share, Star, Sun,
   Trash2, X, type LucideIcon,
@@ -22,6 +22,7 @@ type Props = {
   onChange: (changes: Changes) => Promise<boolean>
   notify: (message: string) => void
   dark: boolean
+  online: boolean
   toggleTheme: () => void
   logo: ReactNode
   children: ReactNode
@@ -87,7 +88,7 @@ function ContextMenu({ menu, close }: { menu: MenuState; close: () => void }) {
   </div>
 }
 
-export function Dashboard({ route, library, onChange, notify, dark, toggleTheme, logo, children }: Props) {
+export function Dashboard({ route, library, onChange, notify, dark, online, toggleTheme, logo, children }: Props) {
   const [workspace, setWorkspace] = usePreference('workspace', 'My workspace')
   const [view, setView] = usePreference('view', 'grid')
   const [preference, setPreference] = usePreference('order', 'edited')
@@ -466,7 +467,9 @@ export function Dashboard({ route, library, onChange, notify, dark, toggleTheme,
         onChange={event => { setQuery(event.target.value); select([]); setKind('any'); main.current?.scrollTo(0, 0) }} />
         {query && <button aria-label="Clear search" onClick={() => { setQuery(''); search.current?.focus() }}><X size={14} /></button>}
       </div>
-      <nav>{nav('recents', Clock)}{nav('starred', Star)}</nav>
+      <nav>{nav('recents', Clock)}{nav('starred', Star)}
+        {online && <button className="lib-nav cloud-library-link" onClick={() => visit('cloud')}><Cloud size={16} />Cloud boards</button>}
+      </nav>
       <div className="lib-split" />
       <button className="lib-workspace" onClick={e => showMenu(e, workspaceActions)}>
         <span className="lib-avatar">{workspace.slice(0, 1).toUpperCase()}</span><bdi>{workspace}</bdi><ChevronDown size={12} />

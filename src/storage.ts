@@ -261,7 +261,7 @@ export function parseDesign(input: string): DesignFile {
   return decodeDesign(value)
 }
 
-export function decodeDesign(value: unknown): DesignFile {
+export function decodeDesign(value: unknown, preserveIds = false): DesignFile {
   if (!isObject(value) || value.version !== 1 || !Array.isArray(value.pages) || !value.pages.length) {
     throw Error('Choose a vectorjam document with at least one page.')
   }
@@ -272,10 +272,10 @@ export function decodeDesign(value: unknown): DesignFile {
     const nodes = decodeNodes(page.nodes, used, limit)
     applyLayouts(nodes)
     syncConnectors(sceneIndex(nodes))
-    return { id: uid(), name: string(page.name, 'Design'), nodes, start: idValue(page.start) }
+    return { id: (preserveIds && idValue(page.id)) || uid(), name: string(page.name, 'Design'), nodes, start: idValue(page.start) }
   })
   const kind = value.kind === 'design' || value.kind === 'jam' ? value.kind : undefined
-  return { version: 1, id: uid(), kind, name: string(value.name, 'Imported design') || 'Imported design', updated: Date.now(), pages }
+  return { version: 1, id: (preserveIds && idValue(value.id)) || uid(), kind, name: string(value.name, 'Imported design') || 'Imported design', updated: Date.now(), pages }
 }
 
 export function parseClipboard(value: string): SceneNode[] | undefined {

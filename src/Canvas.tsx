@@ -1,5 +1,6 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type Ref } from 'react'
 import { CanvasDock, type CanvasMenu } from './CanvasDock'
+import type { RemoteCursor } from './cloud/room'
 import { pageCamera } from './storage'
 import { shapes, stamps, symbolNode } from './symbols'
 import { connectorContainer, connectorEndAt, connectorEndPoint, placeConnector, syncConnectors } from './connectors'
@@ -34,9 +35,13 @@ export type CanvasControl = {
   center: () => Point
   editText: (id: string) => void
   finishActive: (cancel: boolean) => boolean
+  isEditing: () => boolean
 }
 
 type Props = {
+  readOnly?: boolean
+  cursors?: RemoteCursor[]
+  onCursor?: (point: Point | null) => void
   control: Ref<CanvasControl>
   cameraKey: string
   spotlight?: { id: string }
@@ -178,7 +183,9 @@ function Rulers({ view, width, height }: { view: View; width: number; height: nu
 }
 
 export function Canvas(props: Props) {
-  const { page, selection, tool, components, onTextPreview } = props
+  const { page, components, onTextPreview } = props
+  const tool = props.readOnly ? 'hand' : props.tool
+  const selection = props.readOnly ? [] : props.selection
   const area = useRef<HTMLDivElement>(null)
   const svg = useRef<SVGSVGElement>(null)
   const [view, setView] = useState<View>({ x: 80, y: 90, zoom: 1 })
@@ -294,6 +301,7 @@ export function Canvas(props: Props) {
   }
 
   function setText(id: string) {
+    if (props.readOnly) return
     const entry = modelIndex.get(id)
     if (!entry?.editable || !entry.visible || !isTextLayer(entry.node)) return
     if (textEditRef.current?.id === id) { textInput.current?.focus({ preventScroll: true }); return }
@@ -379,6 +387,7 @@ export function Canvas(props: Props) {
 
   useImperativeHandle(props.control, () => ({
     fit, zoom: updateZoom, center: () => world({ x: size.w / 2, y: size.h / 2 }), editText: setText,
+    isEditing: () => Boolean(textEditRef.current || (activeDrag.current && activeDrag.current.kind !== 'pan') || pen.length || cell),
     finishActive(cancel) {
       if (openMenu) { setOpenMenu(undefined); return true }
       if (cancel && cancelStrokeGesture()) return true
@@ -678,6 +687,7 @@ export function Canvas(props: Props) {
   function pointerMove(event: ReactPointerEvent<SVGSVGElement>) {
     const pixel = screen(event.clientX, event.clientY)
     const point = world(pixel)
+    props.onCursor?.(point)
     const gesture = activeDrag.current
     if (gesture?.kind === 'connect') {
       if (event.pointerId !== gesture.pointerId || distance(gesture.origin, point) * view.zoom < 2) return
@@ -911,6 +921,7 @@ export function Canvas(props: Props) {
   }
 
   function doubleClick(event: React.MouseEvent<SVGSVGElement>) {
+    if (props.readOnly) return
     if (tool !== 'select') return
     const hit = layerAt(event.target) ?? selection[0]
     if (!hit) return
@@ -966,17 +977,22 @@ export function Canvas(props: Props) {
   return <section className="canvas-shell" aria-label="Design canvas">
     <div ref={area} className={`canvas-area ${space || tool === 'hand' ? 'can-pan' : ''} ${panning ? 'panning' : ''} tool-${tool}`} data-brush={brush} style={style}
       onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }}
-      onDrop={event => { if (event.dataTransfer.files.length) { event.preventDefault(); props.onDropImages(Array.from(event.dataTransfer.files), world(screen(event.clientX, event.clientY))) } }}>
+      onDrop={event => { if (event.dataTransfer.files.length) { event.preventDefault(); if (!props.readOnly) props.onDropImages(Array.from(event.dataTransfer.files), world(screen(event.clientX, event.clientY))) } }}>
       <svg className="drawing-surface" tabIndex={0} ref={svg} width="100%" height="100%" aria-label="Drawing area"
         onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={event => pointerUp(event, true)}
         onLostPointerCapture={event => {
           const kind = activeDrag.current?.kind
           if (kind === 'freehand' || kind === 'erase' || kind === 'connect') pointerUp(event, true)
         }}
-        onPointerLeave={() => { if (!activeDrag.current) { setHover(undefined); setPenCursor(undefined) } }} onDoubleClick={doubleClick}
-        onContextMenu={event => { event.preventDefault(); props.onContext({ x: event.clientX, y: event.clientY }, layerAt(event.target)) }}>
+        onPointerLeave={() => { props.onCursor?.(null); if (!activeDrag.current) { setHover(undefined); setPenCursor(undefined) } }} onDoubleClick={doubleClick}
+        onContextMenu={event => { event.preventDefault(); if (!props.readOnly) props.onContext({ x: event.clientX, y: event.clientY }, layerAt(event.target)) }}>
         <g transform={`translate(${view.x} ${view.y}) scale(${view.zoom})`}>
           {rendered}
+          {props.cursors?.filter(cursor => cursor.page === page.id).map(cursor => <g pointerEvents="none" key={cursor.peer}
+            transform={`translate(${cursor.x} ${cursor.y}) scale(${1 / view.zoom})`} aria-hidden="true">
+            <path d="M0 0 4 17 8 10 16 7Z" fill={cursor.color} stroke="white" strokeWidth="1.25" strokeLinejoin="round" />
+            <text className="cloud-cursor-label" x="14" y="24" fill={cursor.color}>{cursor.name}</text>
+          </g>)}
           {strokePreview && <path className="freehand-preview" d={strokePreview.path} fill="none" stroke={strokePreview.ink.color}
             strokeWidth={strokePreview.ink.width} strokeOpacity={strokePreview.ink.opacity} strokeLinecap="round" strokeLinejoin="round" pointerEvents="none" />}
           {[...boardFrames(nodes), ...[...index.values()].filter(entry => entry.visible && entry.node.type === 'section').map(entry => entry.node)].map(node => {
@@ -1122,7 +1138,11 @@ export function Canvas(props: Props) {
       {tool === 'connector' && !connecting && <div className="canvas-hint">Drag between objects to connect them</div>}
       {tool === 'pen' && pen.length > 0 && <div className="canvas-hint">Enter to finish · Click the first point to close · Esc to cancel</div>}
     </div>
-    <CanvasDock tool={tool} onTool={chooseTool} onImage={props.onImage} menu={openMenu} onMenu={setOpenMenu}
+    {props.readOnly ? <div className="cloud-view-controls" aria-label="Board zoom">
+      <button className="icon-button" title="Zoom out" aria-label="Zoom out" onClick={() => updateZoom(view.zoom / 1.25)}>−</button>
+      <button className="zoom-trigger" onClick={() => fit()} title="Fit board">{Math.round(view.zoom * 100)}%</button>
+      <button className="icon-button" title="Zoom in" aria-label="Zoom in" onClick={() => updateZoom(view.zoom * 1.25)}>+</button>
+    </div> : <CanvasDock tool={tool} onTool={chooseTool} onImage={props.onImage} menu={openMenu} onMenu={setOpenMenu}
       shape={shape} onShape={next => { setShape(next); chooseTool('shape') }} stamp={stamp} onStamp={setStamp}
       paper={paper} onPaper={fill => {
         setPaper(fill)
@@ -1131,6 +1151,6 @@ export function Canvas(props: Props) {
       brush={brush} brushSettings={brushSettings} canvasInk={props.canvasInk} onBrush={setBrush} onBrushChange={changeBrush}
       connectorRoute={connectorRoute} onConnector={route => { setConnectorRoute(route); chooseTool('connector') }}
       zoom={view.zoom} onZoom={updateZoom} hasSelection={selected.length > 0} fit={fit}
-      rulers={props.rulers} onRulers={props.onRulers} snap={props.snap} onSnap={props.onSnap} />
+      rulers={props.rulers} onRulers={props.onRulers} snap={props.snap} onSnap={props.onSnap} />}
   </section>
 }
