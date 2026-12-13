@@ -89,29 +89,19 @@ function SignIn({ invite }: { invite?: string }) {
 function CloudProfile({ session }: { session: Session }) {
   const [busy, setBusy] = useState(false)
   const [detail, setDetail] = useState('')
-  const [hasPasskey, setPasskey] = useState(false)
-  useEffect(() => {
-    if (!passkeys) return
-    let mounted = true
-    void requireClient().auth.passkey.list().then(result => {
-      if (mounted && result.data) setPasskey(result.data.length > 0)
-    })
-    return () => { mounted = false }
-  }, [session.user.id])
   return <div className="cloud-profile">
-    <span dir="auto">{displayName(session)}</span>
-    {passkeys && <button className="secondary-button" disabled={busy} onClick={async () => {
+    <span dir="auto" title={session.user.is_anonymous ? 'Guest access is tied to this browser profile' : undefined}>{displayName(session)}</span>
+    {passkeys && !session.user.is_anonymous && <button className="secondary-button" disabled={busy} onClick={async () => {
       setBusy(true)
       setDetail('')
       try {
         const { error } = await requireClient().auth.registerPasskey()
         if (error) throw error
-        setPasskey(true)
         setDetail('Passkey saved. Use it to sign in again.')
       } catch (error) { setDetail(errorText(error, 'Could not save a passkey.')) }
       finally { setBusy(false) }
     }}><KeyRound size={14} />Add passkey</button>}
-    {(!session.user.is_anonymous || hasPasskey) && <button className="secondary-button" onClick={() => void requireClient().auth.signOut({ scope: 'local' })}>Sign out</button>}
+    {!session.user.is_anonymous && <button className="secondary-button" onClick={() => void requireClient().auth.signOut({ scope: 'local' })}>Sign out</button>}
     {detail && <p className="cloud-auth-notice" role="status">{detail}</p>}
   </div>
 }

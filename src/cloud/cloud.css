@@ -22,6 +22,7 @@
 .cloud-auth-notice { position: absolute; top: calc(100% + 7px); right: 0; width: min(260px, 75vw); background: var(--panel); padding: 9px; border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow-float); z-index: 2; }
 .cloud-library { max-width: 1050px; padding: 46px clamp(16px, 5vw, 60px); margin: auto; }
 .cloud-library-head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 16px; margin-bottom: 25px; }
+.cloud-actions { flex-wrap: wrap; }
 .cloud-home h1 { font: 630 clamp(24px, 5vw, 36px)/1.15 'Space Grotesk Variable', sans-serif; letter-spacing: -.85px; margin: 0; }
 .cloud-library-head h1 { margin-top: 10px; }
 .cloud-symbol { display: inline-grid; place-items: center; border-radius: 12px; width: 44px; height: 44px; color: var(--accent); background: var(--active-bg); }
