@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#fcfdf9" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23d9fa83'/%3E%3Cpath d='M7 8h5l4 10 4-10h5l-9 17z' fill='%23202618'/%3E%3C/svg%3E" />
+    <title>vectorjam</title>
+    <style>
+      #launch {
+        position: fixed; inset: 0; z-index: 100; background: #fff;
+        display: grid; place-content: center; justify-items: center; gap: 32px;
+        transition: opacity 160ms ease 180ms;
+      }
+      [data-theme=dark] #launch { background: #191a1d }
+      #launch svg { overflow: visible }
+      #launch path { transform-origin: center; animation: jam-fold 1.15s cubic-bezier(.55,0,.18,1) infinite alternate }
+      #launch path:nth-child(2) { animation-delay: -450ms }
+      #launch path:nth-child(3) { animation-delay: -260ms }
+      #launch .track { height: 4px; width: 174px; border-radius: 5px; background: #9b8df02f; overflow: hidden }
+      #launch .track::before {
+        content: ''; display: block; height: 100%; border-radius: inherit; background: #8465ed;
+        transform-origin: left; transform: scaleX(.09); animation: jam-load 5s cubic-bezier(.07,.7,.12,1) forwards;
+      }
+      #launch .track::after {
+        content: ''; display: block; height: 100%; margin-top: -4px; background: #8465ed;
+        transform-origin: left; transform: scaleX(0); transition: transform 190ms ease-out;
+      }
+      #launch.ready .track::after { transform: scaleX(1) }
+      #launch.ready { opacity: 0; pointer-events: none }
+      @keyframes jam-fold {
+        0% { transform: translateY(4px) rotate(-18deg) scale(.78) }
+        55%, 100% { transform: none }
+      }
+      @keyframes jam-load { to { transform: scaleX(.93) } }
+      @media (prefers-reduced-motion: reduce) {
+        #launch, #launch path, #launch .track::before, #launch .track::after { animation: none; transition: none }
+        #launch .track::before { transform: scaleX(.6) }
+      }
+    </style>
+    <script>
+      try {
+        if (localStorage.getItem('vectorroom:theme') === 'dark') document.documentElement.dataset.theme = 'dark'
+      } catch { /* Use the light theme when browser storage is unavailable. */ }
+    </script>
+  </head>
+  <body>
+    <div id="launch" role="status" aria-label="Opening vectorjam">
+      <svg width="46" height="40" viewBox="0 0 46 40" aria-hidden="true">
+        <path fill="#ff876f" d="M1 6Q0 3 4 3H14L27 31L23 38Z"/>
+        <path fill="#b1dc42" d="M18 3H28L23 15Z"/>
+        <path fill="#8465ed" d="M32 3H42Q46 3 45 6L25 38Q23 41 21 38L16 30Z"/>
+      </svg>
+      <div class="track"></div>
+    </div>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
