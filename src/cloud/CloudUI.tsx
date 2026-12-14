@@ -68,7 +68,7 @@ export function AccountForm({ invite, guest = false }: { invite?: string; guest?
   return <div className="cloud-entry">
     <ColorMark />
     <h1>{guest ? 'Secure your guest account' : invite ? 'Join a shared board' : 'Sign in to Vectorjam'}</h1>
-    <p>{guest ? 'Link a sign-in method to keep access to your boards on other devices.' : 'Open your files and folders from any device.'}</p>
+    {guest && <p>Link a sign-in method to keep access to your boards on other devices.</p>}
     {github && <button className="accent-button cloud-oauth" disabled={busy} onClick={() => void action(async () => {
       const auth = requireClient().auth
       const options = { redirectTo: location.origin }
