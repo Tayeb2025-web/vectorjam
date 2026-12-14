@@ -63,7 +63,6 @@
 .lib-account { padding: 10px 8px 0; margin-top: 5px; border-top: 1px solid var(--line); }
 .lib-account .cloud-profile { justify-content: flex-start; }
 .lib-account .cloud-profile > span { width: 100%; font-size: 12px; font-weight: 600; }
-.lib-account .cloud-auth-notice { position: static; width: 100%; white-space: normal; }
 .lib-migration { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 10px 12px; background: var(--soft); border-radius: 8px; }
 .lib-migration p { margin: 0; font-size: 13px; }
 .lib-main { padding: 0 var(--pad) 88px; }

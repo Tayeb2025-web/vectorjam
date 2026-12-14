@@ -2,12 +2,10 @@ import { createClient, type Session } from '@supabase/supabase-js'
 
 const url = import.meta.env.VITE_SUPABASE_URL?.trim()
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim()
-export const passkeys = import.meta.env.VITE_PASSKEY_ORIGIN === globalThis.location?.origin && typeof PublicKeyCredential !== 'undefined'
 export const cloudClient = url && key?.startsWith('sb_publishable_') ? createClient(url, key, {
   auth: {
     persistSession: false,
     flowType: 'implicit',
-    experimental: { passkey: passkeys },
     detectSessionInUrl(callback) {
       const fragment = new URLSearchParams(callback.hash.slice(1))
       if (!fragment.has('access_token') && !fragment.has('error_description')) return false

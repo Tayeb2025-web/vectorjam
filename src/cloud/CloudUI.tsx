@@ -5,7 +5,7 @@ import { Dialog } from '../Dialogs'
 import { goTo } from '../library'
 import {
   acceptInvite, canComment, changeMember, cloudClient, comment, displayName, errorText, githubEnabled, readComments,
-  passkeys, previousGuestSession, requireClient, revokeInvites, roleLabel, shareInvite, type CloudComment, type InviteRole, type Member, type Role,
+  previousGuestSession, requireClient, revokeInvites, roleLabel, shareInvite, type CloudComment, type InviteRole, type Member, type Role,
 } from './api'
 import type { RoomView } from './room'
 
@@ -80,10 +80,6 @@ export function AccountForm({ invite, guest = false }: { invite?: string; guest?
       {message && <p className="cloud-feedback" role="status">{message}</p>}
     </form>
     {!guest && <div className="cloud-auth-modes">
-      {passkeys && <button disabled={busy} onClick={() => void action(async () => {
-        const { error } = await requireClient().auth.signInWithPasskey()
-        if (error) throw error
-      })}>Sign in with passkey</button>}
       {hasPreviousGuest && <button disabled={busy} onClick={() => void action(async () => {
         const previous = previousGuestSession()
         if (!previous) throw Error('The previous guest session is unavailable.')
@@ -100,23 +96,10 @@ export function AccountForm({ invite, guest = false }: { invite?: string; guest?
 }
 
 export function CloudProfile({ session }: { session: Session }) {
-  const [busy, setBusy] = useState(false)
-  const [detail, setDetail] = useState('')
   return <div className="cloud-profile">
     <span dir="auto">{displayName(session)}</span>
     {session.user.is_anonymous && <button className="secondary-button" onClick={() => goTo('account')}><KeyRound size={14} />Secure account</button>}
-    {passkeys && !session.user.is_anonymous && <button className="secondary-button" disabled={busy} onClick={async () => {
-      setBusy(true)
-      setDetail('')
-      try {
-        const { error } = await requireClient().auth.registerPasskey()
-        if (error) throw error
-        setDetail('Passkey saved. Use it to sign in again.')
-      } catch (error) { setDetail(errorText(error, 'Could not save a passkey.')) }
-      finally { setBusy(false) }
-    }}><KeyRound size={14} />Add passkey</button>}
     {!session.user.is_anonymous && <button className="secondary-button" onClick={() => void requireClient().auth.signOut({ scope: 'local' })}>Sign out</button>}
-    {detail && <p className="cloud-auth-notice" role="status">{detail}</p>}
   </div>
 }
 

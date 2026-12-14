@@ -20,7 +20,6 @@
 .cloud-profile { min-width: 0; position: relative; flex-wrap: wrap; justify-content: flex-end; }
 .cloud-profile span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cloud-oauth { width: 100%; }
-.cloud-auth-notice { position: absolute; top: calc(100% + 7px); right: 0; width: min(260px, 75vw); background: var(--panel); padding: 9px; border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow-float); z-index: 2; }
 .cloud-home h1 { font: 630 clamp(24px, 5vw, 36px)/1.15 'Space Grotesk Variable', sans-serif; letter-spacing: -.85px; margin: 0; }
 .cloud-symbol { display: inline-grid; place-items: center; border-radius: 12px; width: 44px; height: 44px; color: var(--accent); background: var(--active-bg); }
 .cloud-entry {
