@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { ArrowLeft, ArrowRight, Cloud, Copy, Eye, EyeOff, Github, KeyRound, Link, LoaderCircle, MessageSquare, RefreshCw, Shield, Trash2 } from 'lucide-react'
+import { ColorMark } from '../ColorMark'
 import { Dialog } from '../Dialogs'
 import { goTo } from '../library'
 import {
@@ -8,12 +9,6 @@ import {
   requireClient, revokeInvites, roleLabel, shareInvite, type CloudComment, type InviteRole, type Member, type Role,
 } from './api'
 import type { RoomView } from './room'
-
-function ColorMark() {
-  return <svg className="cloud-brand-mark" width="46" height="40" viewBox="0 0 46 40" aria-hidden="true">
-    <use href="#vectorjam-color-mark" />
-  </svg>
-}
 
 export function useCloudAuth() {
   const [session, setSession] = useState<Session | null | undefined>(undefined)

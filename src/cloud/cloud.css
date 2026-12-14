@@ -17,7 +17,7 @@
 .cloud-back, .cloud-profile, .cloud-invite, .cloud-link, .cloud-member, .cloud-sync, .cloud-view-controls { display: flex; align-items: center; gap: 8px; }
 .cloud-back { min-height: 36px; border-radius: 7px; font-weight: 550; padding: 0 7px; }
 .cloud-back:hover { background: var(--hover); }
-.cloud-back .cloud-brand-mark { width: 27px; height: auto; flex: none; }
+.cloud-back .vectorjam-color-mark { width: 27px; height: auto; flex: none; }
 .cloud-profile { min-width: 0; position: relative; flex-wrap: wrap; justify-content: flex-end; }
 .cloud-profile span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cloud-oauth { width: 100%; }
@@ -33,7 +33,7 @@
 .cloud-entry p, .cloud-dialog-body p, .cloud-dialog-body small { color: var(--muted); line-height: 1.55; }
 .cloud-entry { display: grid; gap: 13px; width: min(420px, calc(100% - 30px)); margin: clamp(27px, 11vh, 90px) auto 28px; }
 .cloud-entry .cloud-symbol { margin-bottom: 5px; }
-.cloud-entry .cloud-brand-mark { justify-self: center; margin-bottom: 5px; }
+.cloud-entry .vectorjam-color-mark { justify-self: center; margin-bottom: 5px; }
 .cloud-form { display: grid; gap: 10px; }
 .cloud-form label, .cloud-select { display: grid; gap: 5px; font-size: 12px; font-weight: 550; }
 .cloud-form :is(input, textarea), .cloud-select select, .cloud-link input, .cloud-member select {

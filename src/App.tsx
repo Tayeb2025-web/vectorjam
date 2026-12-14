@@ -763,7 +763,7 @@ function WorkspaceApp({ session }: { session: Session | null | undefined }) {
     failure={failure} onRetry={cloud?.id ? () => room.current?.request(true, 0) : refreshWorkspace}>{toast}</CloudGate>
   if (!inBoard && workspace && session) return <Dashboard route={screen} library={catalog} onChange={changeLibrary} notify={message}
     roles={workspace.roles} preferences={workspace.preferences} onPreference={changePreference} onImportLegacy={importLegacy} legacyAvailable={legacyAvailable}
-    profile={<CloudProfile session={session} />} logo={<BrandMark />} dark={theme === 'dark'} toggleTheme={toggleTheme}>{toast}</Dashboard>
+    profile={<CloudProfile session={session} />} dark={theme === 'dark'} toggleTheme={toggleTheme}>{toast}</Dashboard>
 
   return <main className="app" data-rulers={rulers}>
     <header className="app-header">

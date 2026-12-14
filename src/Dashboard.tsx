@@ -6,6 +6,7 @@ import {
   Trash2, X, type LucideIcon,
 } from 'lucide-react'
 import { FilePreview, TypeIcon } from './FilePreview'
+import { ColorMark } from './ColorMark'
 import { LibraryDialog, type LibraryModal } from './LibraryDialogs'
 import {
   fileEntry, fileKind, goTo, isFile, isFolder, metadata, moveEntries, normalize,
@@ -31,7 +32,6 @@ type Props = {
   legacyAvailable: boolean
   profile: ReactNode
   toggleTheme: () => void
-  logo: ReactNode
   children: ReactNode
 }
 type MenuAction = { name: string; icon: LucideIcon; run: () => void; danger?: boolean; separator?: boolean; active?: boolean }
@@ -83,7 +83,7 @@ function ContextMenu({ menu, close }: { menu: MenuState; close: () => void }) {
   </div>
 }
 
-export function Dashboard({ route, library, roles, preferences, onPreference, onImportLegacy, legacyAvailable, profile, onChange, notify, dark, toggleTheme, logo, children }: Props) {
+export function Dashboard({ route, library, roles, preferences, onPreference, onImportLegacy, legacyAvailable, profile, onChange, notify, dark, toggleTheme, children }: Props) {
   const workspace = preferences.workspace ?? 'My workspace'
   const view = preferences.view ?? 'grid'
   const preference = preferences.order ?? 'edited'
@@ -469,7 +469,7 @@ export function Dashboard({ route, library, roles, preferences, onPreference, on
     {drawer && <button className="lib-overlay" aria-label="Close navigation" onClick={() => setDrawer(false)} />}
     <aside className="lib-sidebar" aria-label="File navigation">
       <div className="lib-brand">
-        <button onClick={e => showMenu(e, workspaceActions)}><span className="brand-mark">{logo}</span>vectorjam<ChevronDown size={13} /></button>
+        <button onClick={e => showMenu(e, workspaceActions)}><ColorMark />vectorjam<ChevronDown size={13} /></button>
         <button className="lib-tool" onClick={toggleTheme} title={dark ? 'Switch to light theme' : 'Switch to dark theme'} aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'}>{dark ? <Sun size={16} /> : <Moon size={16} />}</button>
       </div>
       <div className="lib-search"><Search size={16} /><input ref={search} value={query} type="text" aria-label="Search files and folders" placeholder="Search" dir="auto"

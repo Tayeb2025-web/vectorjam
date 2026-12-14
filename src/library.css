@@ -38,7 +38,7 @@
 .lib-brand, .lib-brand > button, .lib-search, .lib-nav, .lib-workspace, .lib-pinned, .lib-storage, .lib-inline, .lib-order, .lib-view, .lib-toolbar, .lib-header, .lib-create, .lib-create button, .lib-tabs, .lib-filters, .lib-crumbs, .lib-crumbs > span, .lib-folder-title, .lib-folder-title button, .lib-caption, .lib-actions, .lib-bulk, .lib-bulk button { display: flex; align-items: center; }
 .lib-brand { height: 48px; justify-content: space-between; margin: 0 3px; }
 .lib-brand > button:first-child { font: 650 17px 'Space Grotesk Variable', sans-serif; gap: 8px; padding: 0 2px; letter-spacing: -.65px; }
-.lib-brand .brand-mark { width: 25px; height: 25px; }
+.lib-brand .vectorjam-color-mark { width: 25px; height: auto; }
 .lib-brand > button > svg { color: var(--dim); }
 .lib-tool, .lib-view button, .lib-search button, .lib-actions button, .lib-help { display: inline-grid; place-items: center; padding: 0; width: 28px; height: 28px; border-radius: 6px; }
 .lib-tool:hover, .lib-nav:hover, .lib-storage:hover, .lib-workspace:hover, .lib-tabs button:hover, .lib-crumbs button:hover, .lib-folder-title button:hover { background: var(--soft); }
