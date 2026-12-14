@@ -14,9 +14,9 @@
       }
       [data-theme=dark] #launch { background: #191a1d }
       #launch svg { overflow: visible }
-      #launch path { transform-origin: center; animation: jam-fold 1.15s cubic-bezier(.55,0,.18,1) infinite alternate }
-      #launch path:nth-child(2) { animation-delay: -450ms }
-      #launch path:nth-child(3) { animation-delay: -260ms }
+      #launch use { transform-origin: center; animation: jam-fold 1.15s cubic-bezier(.55,0,.18,1) infinite alternate }
+      #launch use:nth-child(2) { animation-delay: -450ms }
+      #launch use:nth-child(3) { animation-delay: -260ms }
       #launch .track { height: 4px; width: 174px; border-radius: 5px; background: #9b8df02f; overflow: hidden }
       #launch .track::before {
         content: ''; display: block; height: 100%; border-radius: inherit; background: #8465ed;
@@ -34,17 +34,26 @@
       }
       @keyframes jam-load { to { transform: scaleX(.93) } }
       @media (prefers-reduced-motion: reduce) {
-        #launch, #launch path, #launch .track::before, #launch .track::after { animation: none; transition: none }
+        #launch, #launch use, #launch .track::before, #launch .track::after { animation: none; transition: none }
         #launch .track::before { transform: scaleX(.6) }
       }
     </style>
   </head>
   <body>
+    <svg width="0" height="0" aria-hidden="true" style="position: absolute">
+      <defs>
+        <g id="vectorjam-color-mark">
+          <path id="vectorjam-mark-coral" fill="#ff876f" d="M1 6Q0 3 4 3H14L27 31L23 38Z"/>
+          <path id="vectorjam-mark-lime" fill="#b1dc42" d="M18 3H28L23 15Z"/>
+          <path id="vectorjam-mark-violet" fill="#8465ed" d="M32 3H42Q46 3 45 6L25 38Q23 41 21 38L16 30Z"/>
+        </g>
+      </defs>
+    </svg>
     <div id="launch" role="status" aria-label="Opening vectorjam">
       <svg width="46" height="40" viewBox="0 0 46 40" aria-hidden="true">
-        <path fill="#ff876f" d="M1 6Q0 3 4 3H14L27 31L23 38Z"/>
-        <path fill="#b1dc42" d="M18 3H28L23 15Z"/>
-        <path fill="#8465ed" d="M32 3H42Q46 3 45 6L25 38Q23 41 21 38L16 30Z"/>
+        <use href="#vectorjam-mark-coral"/>
+        <use href="#vectorjam-mark-lime"/>
+        <use href="#vectorjam-mark-violet"/>
       </svg>
       <div class="track"></div>
     </div>

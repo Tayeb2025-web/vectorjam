@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { ArrowLeft, ArrowRight, Cloud, Copy, Github, KeyRound, Link, LoaderCircle, MessageSquare, RefreshCw, Shield, Trash2, Users } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Cloud, Copy, Github, KeyRound, Link, LoaderCircle, MessageSquare, RefreshCw, Shield, Trash2 } from 'lucide-react'
 import { Dialog } from '../Dialogs'
 import { goTo } from '../library'
 import {
@@ -8,6 +8,12 @@ import {
   previousGuestSession, requireClient, revokeInvites, roleLabel, shareInvite, type CloudComment, type InviteRole, type Member, type Role,
 } from './api'
 import type { RoomView } from './room'
+
+function ColorMark() {
+  return <svg className="cloud-brand-mark" width="46" height="40" viewBox="0 0 46 40" aria-hidden="true">
+    <use href="#vectorjam-color-mark" />
+  </svg>
+}
 
 export function useCloudAuth() {
   const [session, setSession] = useState<Session | null | undefined>(undefined)
@@ -61,7 +67,7 @@ export function AccountForm({ invite, guest = false }: { invite?: string; guest?
     })
   }
   return <div className="cloud-entry">
-    <span className="cloud-symbol"><Users size={23} /></span>
+    <ColorMark />
     <h1>{guest ? 'Secure your guest account' : invite ? 'Join a shared board' : 'Sign in to Vectorjam'}</h1>
     <p>{guest ? 'Link a sign-in method to keep access to your boards on other devices.' : 'Open your files and folders from any device.'}</p>
     {github && <button className="accent-button cloud-oauth" disabled={busy} onClick={() => void action(async () => {
@@ -103,8 +109,8 @@ export function CloudProfile({ session }: { session: Session }) {
   </div>
 }
 
-export function CloudGate({ session, board, invite, profile, room, logo, failure, onRetry, children }: {
-  session: Session | null | undefined; board?: string; invite?: string; profile?: boolean; room: RoomView; logo: ReactNode
+export function CloudGate({ session, board, invite, profile, room, failure, onRetry, children }: {
+  session: Session | null | undefined; board?: string; invite?: string; profile?: boolean; room: RoomView
   failure?: string; onRetry: () => void; children?: ReactNode
 }) {
   const [error, setError] = useState('')
@@ -121,7 +127,7 @@ export function CloudGate({ session, board, invite, profile, room, logo, failure
   }
   return <main className="cloud-home">
     <header className="cloud-home-bar">
-      <button className="cloud-back" onClick={() => goTo('recents')}><span className="brand-mark">{logo}</span>{session ? <><ArrowLeft size={15} />Files</> : 'Vectorjam'}</button>
+      <button className="cloud-back" onClick={() => goTo('recents')}><ColorMark />{session ? <><ArrowLeft size={15} />Files</> : 'Vectorjam'}</button>
       {session && <CloudProfile key={session.user.id} session={session} />}
     </header>
     {!cloudClient ? <div className="cloud-entry"><Cloud size={28} /><h1>Cloud setup required</h1><p>Open the online version or configure the Supabase connection.</p><a className="accent-button" href="https://vectorjam.vercel.app/">Open Vectorjam online</a></div> :

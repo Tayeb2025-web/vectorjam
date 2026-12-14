@@ -760,7 +760,7 @@ function WorkspaceApp({ session }: { session: Session | null | undefined }) {
   const toast = notice && <div className="toast" role="status"><span>{notice}</span><button aria-label="Dismiss message" className="icon-button small" onClick={() => setNotice('')}><X size={15} /></button></div>
   if (!inBoard && (!session || cloud || !workspace)) return <CloudGate key={cloud?.invite ?? cloud?.id ?? 'workspace'}
     session={session} board={cloud?.id} invite={cloud?.invite} profile={cloud?.profile} room={roomView}
-    logo={<BrandMark />} failure={failure} onRetry={cloud?.id ? () => room.current?.request(true, 0) : refreshWorkspace}>{toast}</CloudGate>
+    failure={failure} onRetry={cloud?.id ? () => room.current?.request(true, 0) : refreshWorkspace}>{toast}</CloudGate>
   if (!inBoard && workspace && session) return <Dashboard route={screen} library={catalog} onChange={changeLibrary} notify={message}
     roles={workspace.roles} preferences={workspace.preferences} onPreference={changePreference} onImportLegacy={importLegacy} legacyAvailable={legacyAvailable}
     profile={<CloudProfile session={session} />} logo={<BrandMark />} dark={theme === 'dark'} toggleTheme={toggleTheme}>{toast}</Dashboard>
