@@ -1,6 +1,6 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { ArrowLeft, ArrowRight, Cloud, Copy, Github, KeyRound, Link, LoaderCircle, MessageSquare, RefreshCw, Shield, Trash2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Cloud, Copy, Eye, EyeOff, Github, KeyRound, Link, LoaderCircle, MessageSquare, RefreshCw, Shield, Trash2 } from 'lucide-react'
 import { Dialog } from '../Dialogs'
 import { goTo } from '../library'
 import {
@@ -26,9 +26,11 @@ export function useCloudAuth() {
 }
 
 export function AccountForm({ invite, guest = false }: { invite?: string; guest?: boolean }) {
+  const passwordId = useId()
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [mode, setMode] = useState<'login' | 'signup'>('login')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
@@ -46,6 +48,7 @@ export function AccountForm({ invite, guest = false }: { invite?: string; guest?
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
+    setShowPassword(false)
     void action(async () => {
       const auth = requireClient().auth
       if (guest) {
@@ -78,14 +81,44 @@ export function AccountForm({ invite, guest = false }: { invite?: string; guest?
     <form className="cloud-form" onSubmit={submit}>
       {!guest && mode === 'signup' && <label>Display name<input required maxLength={60} autoComplete="nickname" dir="auto" value={name} onChange={e => setName(e.target.value)} placeholder="Your name" /></label>}
       <label>Email<input required type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} /></label>
-      {!guest && <label>Password<input required type="password" minLength={mode === 'signup' ? 8 : undefined} autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} value={password} onChange={e => setPassword(e.target.value)} /></label>}
+      {!guest && <div className="cloud-password">
+        <label htmlFor={passwordId}>Password</label>
+        <div className="cloud-password-control">
+          <input
+            id={passwordId}
+            name="password"
+            required
+            type={showPassword ? 'text' : 'password'}
+            minLength={mode === 'signup' ? 8 : undefined}
+            autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            value={password}
+            onChange={event => setPassword(event.target.value)}
+          />
+          <button
+            type="button"
+            className="cloud-password-toggle"
+            aria-label={showPassword ? 'Hide password' : 'Show password'}
+            aria-controls={passwordId}
+            onClick={() => setShowPassword(visible => !visible)}
+          >
+            {showPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
+          </button>
+        </div>
+      </div>}
       <button className="secondary-button" disabled={busy || (!guest && mode === 'signup' && !name.trim())}>
         {busy && <LoaderCircle className="cloud-spin" size={16} />}{guest ? 'Link email' : mode === 'login' ? 'Sign in' : 'Create account'}<ArrowRight size={16} />
       </button>
       {message && <p className="cloud-feedback" role="status">{message}</p>}
     </form>
     {!guest && <div className="cloud-auth-modes">
-      <button disabled={busy} onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setMessage('') }}>
+      <button disabled={busy} onClick={() => {
+        setMode(mode === 'login' ? 'signup' : 'login')
+        setShowPassword(false)
+        setMessage('')
+      }}>
         {mode === 'login' ? 'Create an account' : 'Sign in with email'}
       </button>
     </div>}

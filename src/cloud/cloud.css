@@ -44,6 +44,23 @@
   min-width: 0;
 }
 .cloud-form input { height: 37px; }
+.cloud-password { display: grid; gap: 5px; }
+.cloud-password-control { position: relative; }
+.cloud-form .cloud-password-control input { width: 100%; padding-inline-end: 40px; }
+.cloud-password-control input::-ms-reveal { display: none; }
+.cloud-password-toggle {
+  position: absolute;
+  inset-block: 2px;
+  inset-inline-end: 2px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  padding: 0;
+  border-radius: 5px;
+  color: var(--muted);
+}
+.cloud-password-toggle:hover { background: var(--hover); color: var(--text); }
+.cloud-password-toggle:focus-visible { outline-offset: -1px; }
 .cloud-form textarea { resize: vertical; }
 .cloud-entry .cloud-form { margin-top: 4px; }
 .cloud-form .accent-button { min-height: 36px; }
