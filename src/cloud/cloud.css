@@ -14,37 +14,23 @@
   background: var(--panel);
   border-bottom: 1px solid var(--border-soft);
 }
-.cloud-back, .cloud-profile, .cloud-actions, .cloud-invite, .cloud-link, .cloud-member, .cloud-sync, .cloud-view-controls { display: flex; align-items: center; gap: 8px; }
+.cloud-back, .cloud-profile, .cloud-invite, .cloud-link, .cloud-member, .cloud-sync, .cloud-view-controls { display: flex; align-items: center; gap: 8px; }
 .cloud-back { min-height: 36px; border-radius: 7px; font-weight: 550; padding: 0 7px; }
 .cloud-back:hover { background: var(--hover); }
 .cloud-profile { min-width: 0; position: relative; flex-wrap: wrap; justify-content: flex-end; }
 .cloud-profile span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cloud-oauth { width: 100%; }
 .cloud-auth-notice { position: absolute; top: calc(100% + 7px); right: 0; width: min(260px, 75vw); background: var(--panel); padding: 9px; border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow-float); z-index: 2; }
-.cloud-library { max-width: 1050px; padding: 46px clamp(16px, 5vw, 60px); margin: auto; }
-.cloud-library-head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 16px; margin-bottom: 25px; }
-.cloud-actions { flex-wrap: wrap; }
 .cloud-home h1 { font: 630 clamp(24px, 5vw, 36px)/1.15 'Space Grotesk Variable', sans-serif; letter-spacing: -.85px; margin: 0; }
-.cloud-library-head h1 { margin-top: 10px; }
 .cloud-symbol { display: inline-grid; place-items: center; border-radius: 12px; width: 44px; height: 44px; color: var(--accent); background: var(--active-bg); }
-.cloud-list { list-style: none; padding: 0; margin: 0; border: 1px solid var(--border); border-radius: 13px; background: var(--panel); overflow: hidden; }
-.cloud-list li + li { border-top: 1px solid var(--border-soft); }
-.cloud-list button { width: 100%; min-height: 62px; padding: 10px 17px; display: grid; grid-template-columns: 23px minmax(0, 1fr) 100px 115px 16px; gap: 12px; align-items: center; text-align: left; }
-.cloud-list .lib-icon { width: 22px; height: 22px; border-radius: 5px; }
-.cloud-list .lib-icon svg { width: 15px; height: 15px; }
-.cloud-list button:hover { background: var(--field); }
-.cloud-list strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 550; }
-.cloud-list span:not(.lib-icon), .cloud-list time { color: var(--muted); }
-.cloud-panel, .cloud-entry {
+.cloud-entry {
   border: 1px solid var(--border-soft);
   background: var(--panel);
   border-radius: 15px;
   padding: 28px;
   box-shadow: var(--shadow-float);
 }
-.cloud-panel { display: flex; align-items: center; gap: 10px; }
-.cloud-panel p, .cloud-entry p, .cloud-dialog-body p, .cloud-entry small, .cloud-dialog-body small { color: var(--muted); line-height: 1.55; }
-.cloud-empty { min-height: 220px; display: grid; place-items: center; align-content: center; text-align: center; gap: 12px; }
-.cloud-empty h2 { font-size: 17px; }
+.cloud-entry p, .cloud-dialog-body p, .cloud-dialog-body small { color: var(--muted); line-height: 1.55; }
 .cloud-entry { display: grid; gap: 13px; width: min(420px, calc(100% - 30px)); margin: clamp(27px, 11vh, 90px) auto 28px; }
 .cloud-entry .cloud-symbol { margin-bottom: 5px; }
 .cloud-form { display: grid; gap: 10px; }
@@ -95,9 +81,7 @@
 .cloud-pages button { display: block; width: 100%; overflow-wrap: anywhere; padding: 6px; border-radius: 6px; text-align: start; }
 .cloud-pages button:hover, .cloud-pages button[aria-current=page] { background: var(--active-bg); color: var(--accent); }
 @media (max-width: 720px) {
-  .cloud-library { padding-top: 24px; }
-  .cloud-list button { grid-template-columns: 22px minmax(0, 1fr) max-content 16px; padding: 10px; }
-  .cloud-list time, .cloud-share span, .cloud-presence { display: none; }
+  .cloud-share span, .cloud-presence { display: none; }
   .cloud-share { padding: 0 8px; }
   .cloud-sync { font-size: 0; gap: 0; }
 }

@@ -38,11 +38,6 @@
         #launch .track::before { transform: scaleX(.6) }
       }
     </style>
-    <script>
-      try {
-        if (localStorage.getItem('vectorroom:theme') === 'dark') document.documentElement.dataset.theme = 'dark'
-      } catch { /* Use the light theme when browser storage is unavailable. */ }
-    </script>
   </head>
   <body>
     <div id="launch" role="status" aria-label="Opening vectorjam">

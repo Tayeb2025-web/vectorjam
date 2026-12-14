@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react'
 import {
   ArrowDownToLine, ArrowUpDown, Check, ChevronDown, ChevronRight, CircleHelp, Clock, Cloud, Copy, Ellipsis, ExternalLink,
-  File, Files, FolderClosed, FolderInput, FolderOpen, FolderPlus, Grid2X2, HardDrive, History, Import, LayoutGrid,
+  File, Files, FolderClosed, FolderInput, FolderOpen, FolderPlus, Grid2X2, History, Import, LayoutGrid,
   LibraryBig, Link2, List, Menu, Moon, Palette, Pencil, Plus, RotateCcw, Search, Share, Star, Sun,
   Trash2, X, type LucideIcon,
 } from 'lucide-react'
@@ -15,6 +15,8 @@ import { copyFile, makeFile, makeNode, type DesignFile } from './model'
 import { downloadDocument } from './export'
 import { createJam, createSample } from './sample'
 import { importProjects, exportCollection } from './collections'
+import { canEdit, errorText, type Role } from './cloud/api'
+import { loadBoardFile, loadCollection, type Preferences } from './cloud/workspace'
 
 type Props = {
   route: Route
@@ -22,7 +24,12 @@ type Props = {
   onChange: (changes: Changes) => Promise<boolean>
   notify: (message: string) => void
   dark: boolean
-  online: boolean
+  roles: Map<string, Role>
+  preferences: Preferences
+  onPreference: (key: string, value: string) => Promise<void>
+  onImportLegacy: () => Promise<boolean>
+  legacyAvailable: boolean
+  profile: ReactNode
   toggleTheme: () => void
   logo: ReactNode
   children: ReactNode
@@ -33,18 +40,6 @@ type Sort = 'viewed' | 'edited' | 'created' | 'name' | 'deleted'
 const labels: Record<Section, string> = { recents: 'Recents', all: 'All files', drafts: 'Drafts', folders: 'All folders', folder: 'Folder', starred: 'Starred', resources: 'Resources', trash: 'Trash', 'shared-files': 'Shared files', 'shared-folders': 'Shared folders' }
 const sortLabels: Record<Sort, string> = { viewed: 'Last viewed', edited: 'Last modified', created: 'Date created', name: 'Alphabetical', deleted: 'Date deleted' }
 const dragType = 'application/x-vectorjam-items'
-
-function usePreference(key: string, initial: string) {
-  const storageKey = 'vectorjam:library:' + key
-  const [value, setValue] = useState(() => {
-    try { return localStorage.getItem(storageKey) || initial } catch { return initial }
-  })
-  function update(next: string) {
-    setValue(next)
-    try { localStorage.setItem(storageKey, next) } catch { /* The current session can still use this preference. */ }
-  }
-  return [value, update] as const
-}
 
 function elapsed(time: number, now: number) {
   const seconds = Math.max(0, (now - time) / 1000)
@@ -88,12 +83,17 @@ function ContextMenu({ menu, close }: { menu: MenuState; close: () => void }) {
   </div>
 }
 
-export function Dashboard({ route, library, onChange, notify, dark, online, toggleTheme, logo, children }: Props) {
-  const [workspace, setWorkspace] = usePreference('workspace', 'My workspace')
-  const [view, setView] = usePreference('view', 'grid')
-  const [preference, setPreference] = usePreference('order', 'edited')
-  const [defaultDirection, setDefaultDirection] = usePreference('direction', 'desc')
-  const [recentDirection, setRecentDirection] = usePreference('viewedDirection', 'desc')
+export function Dashboard({ route, library, roles, preferences, onPreference, onImportLegacy, legacyAvailable, profile, onChange, notify, dark, toggleTheme, logo, children }: Props) {
+  const workspace = preferences.workspace ?? 'My workspace'
+  const view = preferences.view ?? 'grid'
+  const preference = preferences.order ?? 'edited'
+  const savePreference = (key: string) => (value: string) => { void onPreference(key, value) }
+  const setView = savePreference('view')
+  const setPreference = savePreference('order')
+  const defaultDirection = preferences.direction ?? 'desc'
+  const recentDirection = preferences.viewedDirection ?? 'desc'
+  const setDefaultDirection = savePreference('direction')
+  const setRecentDirection = savePreference('viewedDirection')
   const [query, setQuery] = useState('')
   const [kind, setKind] = useState('any')
   const [now, setNow] = useState(Date.now)
@@ -216,18 +216,27 @@ export function Dashboard({ route, library, onChange, notify, dark, online, togg
     }
   }
   async function duplicate(items: Item[]) {
-    const documents = items.filter(isFile).map(item => copyFile(item.file))
-    if (!documents.length) return
-    const entries = documents.map((document, i) => fileEntry(document, items[i].parent))
-    if (await onChange({ documents, entries })) {
-      notify(documents.length === 1 ? 'File duplicated' : 'Files duplicated')
-      select(entries.map(item => item.id))
-    }
+    const files = items.filter(isFile)
+    if (!files.length) return
+    try {
+      const documents = await Promise.all(files.map(async item => copyFile(await loadBoardFile(item.id))))
+      const entries = documents.map((document, i) => fileEntry(document, files[i].parent))
+      if (await onChange({ documents, entries })) {
+        notify(documents.length === 1 ? 'File duplicated' : 'Files duplicated')
+        select(entries.map(item => item.id))
+      }
+    } catch (error) { notify(errorText(error, 'Could not duplicate the selected files.')) }
+  }
+  async function download(item: Item) {
+    try {
+      if (isFolder(item)) exportCollection(await loadCollection(library, item), item)
+      else downloadDocument(await loadBoardFile(item.id))
+    } catch (error) { notify(errorText(error, 'Could not download this item.')) }
   }
   async function copyLink(item: Item) {
     const url = new URL(location.href)
     url.hash = '/' + item.type + '/' + item.id
-    try { await navigator.clipboard.writeText(url.href); notify('Local link copied. It opens in this browser profile only.') }
+    try { await navigator.clipboard.writeText(url.href); notify('Link copied. People with access can open it on any device.') }
     catch { setModal({ action: 'share', item }) }
   }
   function showMenu(event: MouseEvent, actions: MenuAction[], context = false) {
@@ -256,12 +265,12 @@ export function Dashboard({ route, library, onChange, notify, dark, online, togg
         if (isFile(item)) actions.push({ name: 'Show in folder', icon: FolderOpen, run: () => visit(item.parent ? 'folder/' + item.parent : 'drafts') })
         actions.push({ name: 'Open', icon: File, run: () => open(item) },
           { name: 'Open in new tab', icon: ExternalLink, run: () => window.open('#/' + path, '_blank', 'noopener') },
-          { name: 'Copy local link', icon: Link2, run: () => void copyLink(item), separator: true },
+          { name: 'Copy link', icon: Link2, run: () => void copyLink(item), separator: true },
           { name: 'Share a copy…', icon: Share, run: () => setModal({ action: 'share', item }) },
-          { name: 'Download ' + item.type, icon: ArrowDownToLine, run: () => isFolder(item) ? exportCollection(library, item) : downloadDocument(item.file) })
+          { name: 'Download ' + item.type, icon: ArrowDownToLine, run: () => void download(item) })
         if (isFile(item)) actions.push({ name: 'Show version history', icon: History, run: () => setModal({ action: 'history', item }) })
         else actions.push({ name: 'Change folder color', icon: Palette, run: () => setModal({ action: 'color', item }) })
-        actions.push({ name: 'Rename', icon: Pencil, run: () => setModal({ action: 'rename', item }), separator: true })
+        if (isFolder(item) || canEdit(roles.get(item.id))) actions.push({ name: 'Rename', icon: Pencil, run: () => setModal({ action: 'rename', item }), separator: true })
       }
       const starred = items.every(item => item.starred)
       actions.push({ name: starred ? 'Remove from Starred' : 'Add to Starred', icon: Star, run: () => void star(items, !starred) })
@@ -358,7 +367,7 @@ export function Dashboard({ route, library, onChange, notify, dark, online, togg
       else if (event.key === '?' && !cmd) setModal({ action: 'help' })
       else if (picked.length && !inTrash) {
         if (event.key === 'Delete') { event.preventDefault(); void trash(picked) }
-        if (event.key === 'F2' && picked.length === 1) setModal({ action: 'rename', item: picked[0] })
+        if (event.key === 'F2' && picked.length === 1 && (isFolder(picked[0]) || canEdit(roles.get(picked[0].id)))) setModal({ action: 'rename', item: picked[0] })
         if (cmd && event.code === 'KeyD' && picked.every(isFile)) { event.preventDefault(); void duplicate(picked) }
       }
     }
@@ -376,7 +385,7 @@ export function Dashboard({ route, library, onChange, notify, dark, online, togg
     const previews = (library.children.get(item.id) ?? []).filter(isFile).filter(child => !child.trashed).sort((a, b) => b.updated - a.updated)
     return <div className="lib-slots">{[0, 1, 2].map(i => {
       const child = previews[i]
-      if (child) return <button key={child.id} disabled={inTrash} title={child.name} aria-label={'Open ' + child.name} onClick={() => open(child)}><FilePreview file={child.file} /></button>
+      if (child) return <button key={child.id} disabled={inTrash} title={child.name} aria-label={'Open ' + child.name} onClick={() => open(child)}><FilePreview file={child.file} online /></button>
       return <button key={i} className="lib-unused" disabled={inTrash} title="Create file in folder" aria-label={'Create in ' + item.name}
         onClick={e => showMenu(e, creation(item.id))}><Plus size={16} /></button>
     })}</div>
@@ -389,7 +398,7 @@ export function Dashboard({ route, library, onChange, notify, dark, online, togg
     const kind = isFolder(item) ? 'folder' : fileKind(item.file)
     const pages = isFile(item) ? item.file.pages.length : 0
     const count = (library.children.get(item.id) ?? []).filter(child => !child.trashed).length
-    const description = isFolder(item) ? count + (count === 1 ? ' item' : ' items') : pages + (pages === 1 ? ' page' : ' pages')
+    const description = isFolder(item) ? count + (count === 1 ? ' item' : ' items') : pages ? pages + (pages === 1 ? ' page' : ' pages') : 'Board'
     return <article key={item.id} className={'lib-card ' + kind} data-selected={active} aria-label={item.name}
       draggable={!inTrash} onDragStart={event => {
         event.dataTransfer.setData(dragType, (active ? picked : [item]).map(row => row.id).join(','))
@@ -400,7 +409,7 @@ export function Dashboard({ route, library, onChange, notify, dark, online, togg
       {isFolder(item) && view !== 'list' && folderSlots(item)}
       <button className="lib-open" onClick={e => pick(e, item)} aria-label={(inTrash ? 'Select ' : 'Open ') + item.name}
         title={item.name + ' · ' + description + ' · ' + location}>
-        {isFile(item) && <FilePreview file={item.file} />}
+        {isFile(item) && <FilePreview file={item.file} online />}
         <span className="lib-caption">
           {isFolder(item) ? <FolderClosed size={21} fill={item.color} color={item.color} /> : <TypeIcon kind={fileKind(item.file)} />}
           <span className="lib-details">
@@ -447,6 +456,7 @@ export function Dashboard({ route, library, onChange, notify, dark, online, togg
   const workspaceActions: MenuAction[] = [
     { name: 'Rename workspace', icon: Pencil, run: () => setModal({ action: 'workspace' }) },
     { name: 'Export workspace', icon: ArrowDownToLine, run: () => setModal({ action: 'share' }) },
+    { name: 'Import previous browser files', icon: Import, run: () => setModal({ action: 'legacy' }) },
     { name: 'Managing files', icon: CircleHelp, run: () => setModal({ action: 'help' }) },
   ]
   return <div className="library" data-drawer={drawer} data-selecting={!!picked.length} onDragOver={event => {
@@ -468,7 +478,6 @@ export function Dashboard({ route, library, onChange, notify, dark, online, togg
         {query && <button aria-label="Clear search" onClick={() => { setQuery(''); search.current?.focus() }}><X size={14} /></button>}
       </div>
       <nav>{nav('recents', Clock)}{nav('starred', Star)}
-        {online && <button className="lib-nav cloud-library-link" onClick={() => visit('cloud')}><Cloud size={16} />Cloud boards</button>}
       </nav>
       <div className="lib-split" />
       <button className="lib-workspace" onClick={e => showMenu(e, workspaceActions)}>
@@ -486,8 +495,9 @@ export function Dashboard({ route, library, onChange, notify, dark, online, togg
         {!stars.length && <span>Star a file or folder to pin it here.</span>}
       </div>}
       <button className="lib-storage" onClick={() => setModal({ action: 'share' })} title="Export workspace">
-        <HardDrive size={16} /><span>Saved in this browser</span><ArrowDownToLine size={15} />
+        <Cloud size={16} /><span>Saved to your account</span><ArrowDownToLine size={15} />
       </button>
+      <div className="lib-account">{profile}</div>
     </aside>
     <main ref={main} className="lib-main" onClick={event => {
       if (!(event.target as Element).closest('article, button, input, select, dialog')) select([])
@@ -512,6 +522,10 @@ export function Dashboard({ route, library, onChange, notify, dark, online, togg
           </>}
         </div>}
       </header>
+      {legacyAvailable && <div className="lib-migration">
+        <p>Files from the previous version are available to import.</p>
+        <button className="secondary-button" onClick={() => setModal({ action: 'legacy' })}><Import size={15} />Import previous files</button>
+      </div>}
       <div className={'lib-toolbar' + (hasHeader ? ' lib-big' : '')}>
         {hasHeader ? <div className="lib-folder-title">
           {activeFolder ? <FolderClosed fill={activeFolder.color} color={activeFolder.color} size={32} /> : <span className="lib-avatar">{workspace.slice(0, 1).toUpperCase()}</span>}
@@ -527,7 +541,6 @@ export function Dashboard({ route, library, onChange, notify, dark, online, togg
         </div> : <span className="lib-count">{resources ? 'Start from a template' : visible.length + (visible.length === 1 ? ' item' : ' items')}</span>}
         {controls}
       </div>
-      {inbox && !!visible.length && <p className="lib-received">Imported copies are editable in this browser. Changes don’t sync with the sender.</p>}
       {resources ? <div className="lib-grid">{templates.map(file => <article key={file.id} className="lib-card">
         <button className="lib-open" onClick={() => void create(fileKind(file) === 'jam' ? createJam() : createSample().file)}>
           <FilePreview file={file} /><span className="lib-caption"><TypeIcon kind={fileKind(file)} />
@@ -539,7 +552,7 @@ export function Dashboard({ route, library, onChange, notify, dark, online, togg
       </div> : <div className="lib-empty">
         {term || kind !== 'any' ? <><Search /><h2>No matching items</h2><button className="secondary-button" onClick={() => { setKind('any'); setQuery('') }}>Clear filters</button></>
           : inTrash ? <><Trash2 /><h2>Trash is empty</h2><p>Deleted files and folders appear here until you remove them permanently.</p></>
-          : inbox ? <><Share /><h2>No {labels[section].toLowerCase()} yet</h2><p>Import a Vectorjam copy someone sent you. Edits to your copy stay in this browser.</p>
+          : inbox ? <><Share /><h2>No {labels[section].toLowerCase()} yet</h2><p>Accept an invitation or import an editable copy someone sent you.</p>
             <button className="secondary-button" onClick={() => input.current?.click()}><Import size={15} />Import shared copy</button></>
           : section === 'starred' ? <><Star /><h2>No starred items</h2><p>Use the star on a file or folder to keep it here.</p></>
           : foldersOnly ? <><FolderPlus /><h2>No folders yet</h2><button className="secondary-button" onClick={createFolder}>Create folder</button></>
@@ -561,7 +574,7 @@ export function Dashboard({ route, library, onChange, notify, dark, online, togg
     </div>}
     <button className="lib-help" aria-label="Help" title="Help" onClick={() => setModal({ action: 'help' })}>?</button>
     {menu && <ContextMenu menu={menu} close={() => setMenu(undefined)} />}
-    {modal && <LibraryDialog modal={modal} library={library} workspace={workspace} onWorkspace={setWorkspace}
+    {modal && <LibraryDialog modal={modal} library={library} workspace={workspace} onWorkspace={savePreference('workspace')} roles={roles} onImportLegacy={onImportLegacy}
       close={() => setModal(undefined)} onChange={onChange} notify={notify} onCreated={created => visit(created.parent ? 'folder/' + created.parent : 'folders')} />}
     <input className="hidden-input" aria-label="Choose project files" ref={input} multiple type="file" accept=".vectorjam,.vectorroom,.json,application/json" onChange={event => {
       const sources = [...(event.currentTarget.files ?? [])]

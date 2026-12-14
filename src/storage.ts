@@ -1,52 +1,30 @@
 import { syncConnectors } from './connectors'
-import { fileEntry, newFolder, type Changes, type Entry, type Revision } from './library'
-import { createJam, createSample } from './sample'
+import { fileEntry, type Changes, type Entry, type Revision } from './library'
 import { readCells } from './tables'
 import { angle, applyLayouts, clamp, fonts, isTextLayer, makeNode, sceneIndex, stickyColors, uid, type ConnectorEnd, type DesignFile, type Layout, type NodeType, type Page, type SceneNode, type Vertex } from './model'
 
-// Use the original storage keys so existing projects and preferences still load.
-const activeKey = 'vectorroom:last-file'
-const recoveryKey = 'vectorjam:pending-edit'
-const storeName = 'designs'
-let connection: Promise<IDBDatabase> | undefined
-
-function database(blocked?: () => void) {
-  connection ??= new Promise((resolve, reject) => {
-    const request = indexedDB.open('vectorroom', 2)
-    request.onupgradeneeded = event => {
-      const db = request.result
-      const entries = db.createObjectStore('entries', { keyPath: 'id' })
-      db.createObjectStore('versions', { keyPath: 'id' }).createIndex('fileId', 'fileId')
-      const team = { ...newFolder('Team folder'), starred: true }
-      entries.add(team)
-      if (!event.oldVersion) {
-        const documents = db.createObjectStore(storeName, { keyPath: 'id' })
-        const design = createSample().file
-        const jam = createJam()
-        documents.add(jam)
-        documents.add(design)
-        entries.add(fileEntry(jam, team.id))
-        entries.add(fileEntry(design))
-      } else {
-        // Existing projects become Drafts without changing any pages, nodes or IDs.
-        const cursor = request.transaction!.objectStore(storeName).openCursor()
-        cursor.onsuccess = () => {
-          const row = cursor.result
-          if (!row) return
-          entries.add(fileEntry(row.value))
-          row.continue()
-        }
-      }
-    }
-    request.onsuccess = () => {
-      const db = request.result
-      db.onversionchange = () => { db.close(); connection = undefined }
-      resolve(db)
-    }
-    request.onerror = () => reject(request.error)
-    request.onblocked = () => blocked?.()
+// Open the old stores only when they already exist. Fresh accounts never create a browser database.
+export function openLegacyDatabase(name: string): Promise<IDBDatabase | undefined> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(name)
+    let missing = false
+    request.onupgradeneeded = () => { missing = true; request.transaction?.abort() }
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => missing ? resolve(undefined) : reject(request.error)
   })
-  return connection
+}
+
+export async function hasLegacyLibrary(user: string, existing: Set<string>) {
+  const db = await openLegacyDatabase('vectorroom')
+  if (!db) return false
+  try {
+    const stores = ['designs', 'entries'].filter(name => db.objectStoreNames.contains(name))
+    if (!stores.length) return false
+    const tx = db.transaction(stores)
+    const keys = new Set((await Promise.all(stores.map(name => read(tx.objectStore(name).getAllKeys())))).flat())
+    const ids = await Promise.all([...keys].flatMap(id => typeof id === 'string' ? [importId(user, id)] : []))
+    return ids.some(id => !existing.has(id))
+  } finally { db.close() }
 }
 
 function read<T>(request: IDBRequest<T>) {
@@ -56,113 +34,58 @@ function read<T>(request: IDBRequest<T>) {
   })
 }
 
-export async function readLibrary(blocked?: () => void) {
-  const db = await database(blocked)
-  const tx = db.transaction([storeName, 'entries'])
-  const [files, entries] = await Promise.all([
-    read<DesignFile[]>(tx.objectStore(storeName).getAll()),
-    read<Entry[]>(tx.objectStore('entries').getAll()),
-  ])
-  return { files, entries }
-}
-
-export async function readVersions(id: string): Promise<Revision[]> {
-  const db = await database()
-  const versions = await read<Revision[]>(db.transaction('versions').objectStore('versions').index('fileId').getAll(id))
-  return versions.sort((a, b) => b.date - a.date)
-}
-
-// Keep imports, folder operations and restores atomic, including quota failures.
-export async function writeLibrary({ entries, documents, versions, purge }: Changes) {
-  const db = await database()
-  return new Promise<void>((resolve, reject) => {
-    const tx = db.transaction([storeName, 'entries', 'versions'], 'readwrite')
-    tx.oncomplete = () => resolve()
-    tx.onabort = () => reject(tx.error)
-    try {
-      for (const entry of entries ?? []) tx.objectStore('entries').put(entry)
-      for (const file of documents ?? []) tx.objectStore(storeName).put(file)
-      for (const version of versions ?? []) tx.objectStore('versions').add(version)
-      for (const id of purge ?? []) {
-        tx.objectStore('entries').delete(id)
-        tx.objectStore(storeName).delete(id)
-        const store = tx.objectStore('versions')
-        const cursor = store.index('fileId').openKeyCursor(id)
-        cursor.onsuccess = () => {
-          const key = cursor.result
-          if (!key) return
-          store.delete(key.primaryKey)
-          key.continue()
-        }
-      }
-    } catch (error) {
-      tx.abort()
-      reject(error)
-    }
-  })
-}
-
-export function saveFile(file: DesignFile) {
-  return writeLibrary({ documents: [file] })
-}
-
-export function rememberFile(id?: string) {
+export async function readLegacyLibrary() {
+  const db = await openLegacyDatabase('vectorroom')
+  if (!db) return { files: [], entries: [], versions: [] }
   try {
-    if (id) localStorage.setItem(activeKey, id)
-    return localStorage.getItem(activeKey)
-  } catch { return null }
+    const stores = ['designs', 'entries', 'versions'].filter(name => db.objectStoreNames.contains(name))
+    if (!stores.length) return { files: [], entries: [], versions: [] }
+    const tx = db.transaction(stores)
+    const all = <T,>(name: string) => stores.includes(name) ? read<T[]>(tx.objectStore(name).getAll()) : Promise.resolve([])
+    const [files, entries, versions] = await Promise.all([all<DesignFile>('designs'), all<Entry>('entries'), all<Revision>('versions')])
+    recoverPendingEdit(files)
+    return { files, entries, versions }
+  } finally { db.close() }
 }
 
-export function rememberPage(file: string, page?: string) {
-  try {
-    const key = `vectorroom:page:${file}`
-    if (page) localStorage.setItem(key, page)
-    return localStorage.getItem(key)
-  } catch { return null }
+async function importId(user: string, id: string) {
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(user + '/' + id)))
+  hash[6] = (hash[6] & 15) | 128
+  hash[8] = (hash[8] & 63) | 128
+  const hex = [...hash.slice(0, 16)].map(byte => byte.toString(16).padStart(2, '0')).join('')
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-')
 }
 
-// Keep the point in board coordinates so a larger window reveals more of the same scene.
-export function pageCamera(key: string, value?: { x: number; y: number; zoom: number }) {
-  try {
-    const name = 'vectorjam:camera:' + key
-    if (value) { localStorage.setItem(name, JSON.stringify(value)); return }
-    const saved = JSON.parse(localStorage.getItem(name) ?? 'null')
-    if (saved && [saved.x, saved.y, saved.zoom].every(Number.isFinite) && saved.zoom >= .05 && saved.zoom <= 16) {
-      return { x: Number(saved.x), y: Number(saved.y), zoom: Number(saved.zoom) }
-    }
-  } catch { /* Private windows can still fit the page. */ }
+export async function legacyChanges(user: string, library: Awaited<ReturnType<typeof readLegacyLibrary>>): Promise<Changes> {
+  const documents = new Map(library.files.map(file => [file.id, file]))
+  const entries = new Map(library.entries.filter(entry => entry.type === 'folder' || documents.has(entry.id)).map(entry => [entry.id, entry]))
+  for (const file of documents.values()) if (!entries.has(file.id)) entries.set(file.id, fileEntry(file))
+  const ids = new Map(await Promise.all([...entries.keys()].map(async id => [id, await importId(user, id)] as const)))
+  return {
+    entries: [...entries.values()].map(entry => ({ ...entry, id: ids.get(entry.id)!, parent: ids.get(entry.parent ?? '') })),
+    documents: [...documents.values()].map(file => ({ ...file, id: ids.get(file.id)! })),
+    versions: await Promise.all(library.versions.filter(version => documents.has(version.fileId)).map(async version => {
+      const fileId = ids.get(version.fileId)!
+      return { ...version, id: await importId(user, 'version/' + version.id), fileId, document: { ...version.document, id: fileId } }
+    })),
+  }
 }
 
-// A reload can close the document before IndexedDB finishes the last edit.
-// Keep only that one layer in this tab and never overwrite a newer saved revision.
-export function recordPendingEdit(before: DesignFile, after: DesignFile, pageId: string, id: string) {
-  const page = after.pages.find(item => item.id === pageId)
-  const node = page && sceneIndex(page.nodes).get(id)?.node
-  if (!node || before === after || (!isTextLayer(node) && !node.cells)) return
+function recoverPendingEdit(files: DesignFile[]) {
   try {
-    sessionStorage.setItem(recoveryKey, JSON.stringify({ file: before.id, revision: before.updated, pageId, node }))
-  } catch { /* The normal IndexedDB write is already in progress. */ }
-}
-
-export function recoverPendingEdit(files: DesignFile[]) {
-  try {
-    const value = sessionStorage.getItem(recoveryKey)
+    const value = sessionStorage.getItem('vectorjam:pending-edit')
     if (!value) return
-    sessionStorage.removeItem(recoveryKey)
     const record = JSON.parse(value)
     const file = files.find(item => item.id === record.file && item.updated === record.revision)
     const page = file?.pages.find(item => item.id === record.pageId)
     if (!file || !page) return
     const [edited] = decodeNodes([record.node])
-    const index = sceneIndex(page.nodes)
-    const entry = index.get(edited.id)
+    const entry = sceneIndex(page.nodes).get(edited.id)
     if (!entry?.editable || entry.node.type !== edited.type || (!isTextLayer(edited) && !edited.cells)) return
     entry.siblings[entry.siblings.indexOf(entry.node)] = edited
     applyLayouts(page.nodes)
     syncConnectors(sceneIndex(page.nodes))
-    file.updated = Date.now()
-    return file
-  } catch { /* Unreadable drafts must not prevent the saved project from opening. */ }
+  } catch { /* Older unfinished edits should not prevent migration. */ }
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)

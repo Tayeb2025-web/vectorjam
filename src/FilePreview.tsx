@@ -3,12 +3,13 @@ import { PenTool, StickyNote } from 'lucide-react'
 import { allComponents, sceneIndex, selectionBounds, type DesignFile } from './model'
 import { fileKind, type FileKind } from './library'
 import { Artwork } from './Scene'
+import { loadBoardFile } from './cloud/workspace'
 
 export function TypeIcon({ kind }: { kind: FileKind }) {
   return <span className={'lib-icon ' + kind} aria-hidden="true">{kind === 'jam' ? <StickyNote /> : <PenTool />}</span>
 }
 
-type PreviewProps = { file: DesignFile; pageId?: string }
+type PreviewProps = { file: DesignFile; pageId?: string; online?: boolean }
 
 function Thumbnail({ file, pageId }: PreviewProps) {
   const scope = useId()
@@ -24,9 +25,10 @@ function Thumbnail({ file, pageId }: PreviewProps) {
 }
 
 // Large libraries only mount SVG artwork for cards near the visible part of the grid.
-export const FilePreview = memo(function FilePreview({ file, pageId }: PreviewProps) {
+export const FilePreview = memo(function FilePreview({ file, pageId, online }: PreviewProps) {
   const ref = useRef<HTMLSpanElement>(null)
   const [visible, setVisible] = useState(false)
+  const [loaded, setLoaded] = useState<{ revision: number; file: DesignFile }>()
   useEffect(() => {
     const node = ref.current
     if (!node || !('IntersectionObserver' in window)) { setVisible(true); return }
@@ -34,5 +36,14 @@ export const FilePreview = memo(function FilePreview({ file, pageId }: PreviewPr
     observer.observe(node)
     return () => observer.disconnect()
   }, [])
-  return <span ref={ref} className={'lib-preview ' + fileKind(file)} aria-hidden="true">{visible && <Thumbnail file={file} pageId={pageId} />}</span>
+  useEffect(() => {
+    if (!online || !visible || (loaded?.file.id === file.id && loaded.revision === file.updated)) return
+    const request = new AbortController()
+    loadBoardFile(file.id, request.signal).then(document => {
+      if (!request.signal.aborted) setLoaded({ revision: file.updated, file: document })
+    }).catch(() => { /* The card still shows the board name and type. */ })
+    return () => request.abort()
+  }, [online, visible, file.id, file.updated, loaded])
+  const preview = online ? loaded?.file : file
+  return <span ref={ref} className={'lib-preview ' + fileKind(file)} aria-hidden="true">{visible && preview && <Thumbnail file={preview} pageId={pageId} />}</span>
 })

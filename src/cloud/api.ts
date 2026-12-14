@@ -1,21 +1,40 @@
 import { createClient, type Session } from '@supabase/supabase-js'
-import { fileKind } from '../library'
-import type { DesignFile } from '../model'
-import { encodeDocument } from './document'
 
 const url = import.meta.env.VITE_SUPABASE_URL?.trim()
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim()
-export const passkeys = import.meta.env.VITE_PASSKEY_ORIGIN === location.origin && typeof PublicKeyCredential !== 'undefined'
+export const passkeys = import.meta.env.VITE_PASSKEY_ORIGIN === globalThis.location?.origin && typeof PublicKeyCredential !== 'undefined'
 export const cloudClient = url && key?.startsWith('sb_publishable_') ? createClient(url, key, {
-  auth: { storageKey: 'vectorjam:cloud-session', flowType: 'pkce', experimental: { passkey: passkeys } },
+  auth: {
+    persistSession: false,
+    flowType: 'implicit',
+    experimental: { passkey: passkeys },
+    detectSessionInUrl(callback) {
+      const fragment = new URLSearchParams(callback.hash.slice(1))
+      if (!fragment.has('access_token') && !fragment.has('error_description')) return false
+      // Supabase has already parsed the return values. Remove them from this history entry.
+      callback.hash = ''
+      window.history.replaceState(window.history.state, '', callback)
+      return true
+    },
+  },
+  global: { fetch: (input, init) => fetch(input, { ...init, cache: 'no-store' }) },
 }) : undefined
+
+let providerSettings: Promise<boolean> | undefined
+export function githubEnabled() {
+  providerSettings ??= cloudClient
+    ? fetch(url + '/auth/v1/settings', { headers: { apikey: key! }, cache: 'no-store' })
+      .then(async response => response.ok && (await response.json()).external?.github === true).catch(() => false)
+    : Promise.resolve(false)
+  return providerSettings
+}
 
 export type Role = 'owner' | 'editor' | 'commenter' | 'viewer'
 export type InviteRole = Exclude<Role, 'owner'>
 export const canEdit = (role?: Role) => role === 'owner' || role === 'editor'
 export const canComment = (role?: Role) => role === 'commenter' || canEdit(role)
 export const roleLabel: Record<Role,string> = { owner: 'Owner', editor: 'Can edit', commenter: 'Can comment', viewer: 'Can view' }
-export type BoardRow = { id: string; name: string; kind: 'design' | 'jam'; revision: number; updated_at: string }
+export type BoardRow = { id: string; name: string; kind: 'design' | 'jam'; revision: number; updated_at: string; outline: string[] }
 export type Member = { user_id: string; role: Role; display_name: string }
 export type CloudBoard = BoardRow & { role: Role }
 export type CloudComment = { id: string; author_id: string | null; page_id: string; body: string; created_at: string }
@@ -26,31 +45,22 @@ export function errorText(error: unknown, fallback: string) {
 }
 
 export const displayName = (session: Session) =>
-  String(session.user.user_metadata.display_name ?? 'Guest').slice(0, 60)
+  String(session.user.user_metadata.display_name ?? session.user.user_metadata.full_name ??
+    session.user.user_metadata.user_name ?? session.user.email ?? 'Member').slice(0, 60)
 
 export function requireClient() {
   if (!cloudClient) throw Error('Set up the Supabase connection to use online boards.')
   return cloudClient
 }
 
-export async function listBoards(user: string, signal: AbortSignal): Promise<CloudBoard[]> {
-  const { data, error } = await requireClient().from('vj_boards')
-    .select('id,name,kind,revision,updated_at,vj_members!inner(role)')
-    .eq('vj_members.user_id', user).order('updated_at', { ascending: false }).abortSignal(signal)
-  if (error) throw error
-  return (data ?? []).map(row => ({ ...row, role: row.vj_members[0].role as Role }))
-}
-
-export async function createBoard(file: DesignFile, session: Session) {
-  const id = crypto.randomUUID()
-  const state = encodeDocument(file)
-  if (state.length > 25000000) throw Error('This board is too large for cloud storage. Reduce the size of its images and try again.')
-  const { data, error } = await requireClient().rpc('vj_create_board', {
-    p_board: id, p_name: file.name.trim().slice(0, 140) || 'Untitled', p_kind: fileKind(file),
-    p_state: state, p_display: displayName(session),
-  })
-  if (error) throw error
-  return String(data)
+// Offer a way to secure boards from a guest session created by the old app.
+export function previousGuestSession() {
+  try {
+    const previous = JSON.parse(localStorage.getItem('vectorjam:cloud-session') ?? 'null')
+    if (previous?.user?.is_anonymous !== true ||
+      typeof previous.access_token !== 'string' || typeof previous.refresh_token !== 'string') return
+    return { access_token: previous.access_token, refresh_token: previous.refresh_token }
+  } catch { return undefined }
 }
 
 export async function shareInvite(board: string, role: InviteRole) {

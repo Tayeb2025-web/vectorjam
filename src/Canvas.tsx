@@ -1,7 +1,6 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type Ref } from 'react'
 import { CanvasDock, type CanvasMenu } from './CanvasDock'
 import type { RemoteCursor } from './cloud/room'
-import { pageCamera } from './storage'
 import { shapes, stamps, symbolNode } from './symbols'
 import { connectorContainer, connectorEndAt, connectorEndPoint, placeConnector, syncConnectors } from './connectors'
 import { brushes, freehandNode, freehandPath, type Brush, type BrushSettings, type Ink } from './freehand'
@@ -9,7 +8,7 @@ import { Artwork, contrastingInk, fitTableRows, noteMinHeight, textHeight, textI
 import { defaultTable, tableNode } from './tables'
 import { TableTools, type ActiveCell } from './TableTools'
 import { TextToolbar, boldWeight, type TextPatch } from './TextToolbar'
-import { angle, applyLayouts, boardFrames, boundingBox, boundsOf, clamp, clone, collectSectionContents, containerAt, contains, corners, fitSectionToNotes, intersects, inverse, isCanvasContainer, isTextLayer, makeNode, moveWorld, multiply, nodeMatrix, regularName, relocate, relocateVertex, round, scaleChildren, sceneIndex, selectionBounds, selectionEntries, stickyColors, stickySize, transform, vectorNode, vectorPath, type Box, type ConnectorEnd, type ConnectorRoute, type Located, type Page, type Point, type SceneNode, type Tool, type Vertex } from './model'
+import { angle, applyLayouts, boardFrames, boundingBox, boundsOf, clamp, clone, collectSectionContents, containerAt, contains, corners, fitSectionToNotes, intersects, inverse, isCanvasContainer, isTextLayer, makeNode, moveWorld, multiply, nodeMatrix, regularName, relocate, relocateVertex, round, scaleChildren, sceneIndex, selectionBounds, selectionEntries, stickySize, transform, vectorNode, vectorPath, type Box, type ConnectorEnd, type ConnectorRoute, type Located, type Page, type Point, type SceneNode, type Tool, type Vertex } from './model'
 
 type View = Point & { zoom: number }
 type Grip = 'nw' | 'ne' | 'se' | 'sw' | 'w' | 'e'
@@ -43,7 +42,10 @@ type Props = {
   cursors?: RemoteCursor[]
   onCursor?: (point: Point | null) => void
   control: Ref<CanvasControl>
-  cameraKey: string
+  camera?: View
+  onCamera: (view: View) => void
+  paper: string
+  onPaper: (fill: string) => void
   spotlight?: { id: string }
   onFocused: () => void
   page: Page
@@ -75,13 +77,6 @@ const bottomInset = (width: number) => width <= 820 ? 112 : 76
 const gridSpacing = 10
 const minimumGridPitch = 8
 const wheelZoomSensitivity = .006
-
-function lastPaper() {
-  try {
-    const saved = localStorage.getItem('vectorjam:paper')
-    return stickyColors.find(color => color.fill === saved)?.fill ?? stickyColors[0].fill
-  } catch { return stickyColors[0].fill }
-}
 
 function canConnect(node: SceneNode) {
   return node.type !== 'connector' && node.type !== 'line' && node.type !== 'section' && (node.type !== 'vector' || node.closed)
@@ -214,7 +209,8 @@ export function Canvas(props: Props) {
   const [space, setSpace] = useState(false)
   const [panning, setPanning] = useState(false)
   const [openMenu, setOpenMenu] = useState<CanvasMenu>()
-  const [paper, setPaper] = useState<string>(lastPaper)
+  const [paper, setPaper] = useState(props.paper)
+  useEffect(() => setPaper(props.paper), [props.paper])
   const [shape, setShape] = useState(shapes[0])
   const [stamp, setStamp] = useState(stamps[0])
   const stampCursor = useMemo(() => {
@@ -404,7 +400,7 @@ export function Canvas(props: Props) {
     let width = element.clientWidth
     let height = element.clientHeight
     setSize({ w: width, h: height })
-    const saved = pageCamera(props.cameraKey)
+    const saved = props.camera
     if (saved) setView({ x: width / 2 - saved.x * saved.zoom, y: height / 2 - saved.y * saved.zoom, zoom: saved.zoom })
     else fit()
     const observer = new ResizeObserver(() => {
@@ -419,30 +415,17 @@ export function Canvas(props: Props) {
       setView(current => panView(current, { x: dx, y: dy }))
     })
     observer.observe(element)
-    function save() {
-      pageCamera(props.cameraKey, { ...world({ x: width / 2, y: height / 2 }), zoom: viewRef.current.zoom })
-    }
-    window.addEventListener('pagehide', save)
     return () => {
-      save()
-      window.removeEventListener('pagehide', save)
+      props.onCamera({ ...world({ x: width / 2, y: height / 2 }), zoom: viewRef.current.zoom })
       observer.disconnect()
     }
-  }, [props.cameraKey])
+  }, [])
 
   useLayoutEffect(() => {
     if (!props.spotlight || !selection.includes(props.spotlight.id)) return
     fit(true)
     props.onFocused()
   }, [props.spotlight])
-
-  useEffect(() => {
-    if (!size.w || !size.h) return
-    const timer = window.setTimeout(() => {
-      pageCamera(props.cameraKey, { ...world({ x: size.w / 2, y: size.h / 2 }), zoom: viewRef.current.zoom })
-    }, 300)
-    return () => window.clearTimeout(timer)
-  }, [props.cameraKey, view, size])
 
   useEffect(() => {
     const element = area.current
@@ -1144,10 +1127,7 @@ export function Canvas(props: Props) {
       <button className="icon-button" title="Zoom in" aria-label="Zoom in" onClick={() => updateZoom(view.zoom * 1.25)}>+</button>
     </div> : <CanvasDock tool={tool} onTool={chooseTool} onImage={props.onImage} menu={openMenu} onMenu={setOpenMenu}
       shape={shape} onShape={next => { setShape(next); chooseTool('shape') }} stamp={stamp} onStamp={setStamp}
-      paper={paper} onPaper={fill => {
-        setPaper(fill)
-        try { localStorage.setItem('vectorjam:paper', fill) } catch { /* Use this color for the session. */ }
-      }}
+      paper={paper} onPaper={fill => { setPaper(fill); props.onPaper(fill) }}
       brush={brush} brushSettings={brushSettings} canvasInk={props.canvasInk} onBrush={setBrush} onBrushChange={changeBrush}
       connectorRoute={connectorRoute} onConnector={route => { setConnectorRoute(route); chooseTool('connector') }}
       zoom={view.zoom} onZoom={updateZoom} hasSelection={selected.length > 0} fit={fit}

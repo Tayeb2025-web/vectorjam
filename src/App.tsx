@@ -1,27 +1,27 @@
+import type { Session } from '@supabase/supabase-js'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowDownToLine, ArrowDownToDot, ArrowUpToLine, Check, ChevronDown, CircleHelp, CloudAlert, CloudUpload, Component, Copy, Diamond, FilePlus2, FileUp, FolderOpen, Group, Link2, MessageSquare, Moon, PanelLeft, PanelRight, Pencil, Play, Redo2, Scan, Share, Sun, Trash2, Undo2, Ungroup, X } from 'lucide-react'
+import { ArrowDownToLine, ArrowDownToDot, ArrowUpToLine, ChevronDown, CircleHelp, Component, Copy, Diamond, FilePlus2, FileUp, FolderOpen, Group, Link2, MessageSquare, Moon, PanelLeft, PanelRight, Pencil, Play, Redo2, Scan, Share, Sun, Trash2, Undo2, Ungroup, X } from 'lucide-react'
 import { Canvas, type CanvasControl, type TextPreview } from './Canvas'
 import { BoardTimer } from './BoardTimer'
 import { canvasTools } from './CanvasDock'
 import { BoardPresentation, Dialog, ExportDialog, PrototypeDialog, ShortcutsDialog } from './Dialogs'
 import { Dashboard } from './Dashboard'
-import { BoardComments, CloudHub, ShareBoard, useCloudAuth } from './cloud/CloudUI'
-import { canEdit, cloudClient, createBoard, errorText, roleLabel } from './cloud/api'
+import { BoardComments, CloudGate, CloudProfile, ShareBoard, useCloudAuth } from './cloud/CloudUI'
+import { canEdit, errorText, roleLabel } from './cloud/api'
 import { BoardRoom, emptyRoom, type RoomView } from './cloud/room'
-import { fileEntry, goTo, indexLibrary, isFile, mergeById, metadata, revision, routeFromHash, type Changes, type Entry, type FileKind, type Route } from './library'
+import { readWorkspace, writePreference, writeWorkspace, type Workspace } from './cloud/workspace'
+import { fileEntry, goTo, indexLibrary, routeFromHash, type Changes, type Route } from './library'
 import { Inspector, LayersPanel, type Alignment, type DropPlace } from './Panels'
 import { fitTableRows, noteMinHeight, textHeight } from './Scene'
 import { tableNode, tabularText } from './tables'
 import { downloadDocument, exportArtwork } from './export'
 import { syncConnectors } from './connectors'
-import { allComponents, angle, applyLayouts, boardFrames, boundingBox, boundsOf, clone, containerAt, copiedStart, copyNodes, corners, detachInstance, inverse, isContainer, isTextLayer, makeFile, makeInstance, makeNode, makePage, moveWorld, multiply, relocate, round, scaleChildren, sceneIndex, selectionBounds, selectionEntries, transform, type DesignFile, type Layout, type Located, type Page, type Point, type SceneNode, type Tool } from './model'
+import { allComponents, angle, applyLayouts, boardFrames, boundingBox, boundsOf, clone, containerAt, copiedStart, copyNodes, corners, detachInstance, inverse, isContainer, isTextLayer, makeFile, makeInstance, makeNode, makePage, moveWorld, multiply, relocate, round, scaleChildren, sceneIndex, selectionBounds, selectionEntries, stickyColors, transform, type DesignFile, type Layout, type Located, type Page, type Point, type SceneNode, type Tool } from './model'
 import { createJam } from './sample'
-import { importImage, parseClipboard, parseDesign, readLibrary, recordPendingEdit, recoverPendingEdit, rememberFile, rememberPage, saveFile, writeLibrary } from './storage'
+import { hasLegacyLibrary, importImage, legacyChanges, parseClipboard, parseDesign, readLegacyLibrary } from './storage'
 
-type Modal = 'export' | 'preview' | 'present' | 'help' | 'rename' | 'cloud-share' | 'cloud-comments' | 'cloud-copy' | undefined
+type Modal = 'export' | 'preview' | 'present' | 'help' | 'rename' | 'cloud-share' | 'cloud-comments' | undefined
 type Context = { point: Point; id?: string; page?: boolean }
-type Snapshot = { document: DesignFile; pageId: string; selection: string[] }
-type Theme = 'light' | 'dark'
 
 function BrandMark() {
   return <svg width="19" height="19" viewBox="0 0 20 20" aria-hidden="true" fill="none">
@@ -33,33 +33,36 @@ function operationError(cause: unknown, fallback: string) { return cause instanc
 function defaultLayout(): Layout { return { direction: 'vertical', gap: 12, padding: 16, align: 'start', hug: true } }
 
 export default function App() {
-  const [theme, setTheme] = useState<Theme>(() => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')
+  const session = useCloudAuth()
+  return <WorkspaceApp key={session === undefined ? 'connecting' : session?.user.id ?? 'sign-in'} session={session} />
+}
+
+function WorkspaceApp({ session }: { session: Session | null | undefined }) {
+  const [workspace, setWorkspace] = useState<Workspace>()
+  const [legacyAvailable, setLegacyAvailable] = useState(false)
+  const [failure, setFailure] = useState('')
   const [starter] = useState(() => makeFile())
   const [file, setFile] = useState(starter)
-  const session = useCloudAuth()
   const account = session?.user.id
-  const [cloud, setCloud] = useState<{ id?: string; invite?: string }>()
+  const [cloud, setCloud] = useState<{ id?: string; invite?: string; profile?: boolean }>()
   const [roomView, setRoomView] = useState<RoomView>(emptyRoom)
-  const [publishing, setPublishing] = useState(false)
   const room = useRef<BoardRoom>(null)
-  const copyAfterSignIn = useRef<DesignFile>(undefined)
   const inBoard = !!(cloud?.id && roomView.file && roomView.role && account && file.id === cloud.id)
-  const readOnly = inBoard && !canEdit(roomView.role)
-  const [library, setLibrary] = useState<DesignFile[]>([])
-  const [entries, setEntries] = useState<Entry[]>([])
-  const [screen, setScreen] = useState<Route | null>({ section: 'recents' })
-  const [blocked, setBlocked] = useState(false)
-  const [unavailable, setUnavailable] = useState(false)
-  const catalog = useMemo(() => indexLibrary(entries, library), [entries, library])
+  const readOnly = !inBoard || !canEdit(roomView.role)
+  const [screen, setScreen] = useState<Route>({ section: 'recents' })
+  const catalog = useMemo(() => indexLibrary(workspace?.entries ?? [], workspace?.files ?? []), [workspace])
   const backTo = useRef('recents')
   const currentHash = useRef<string>(undefined)
-  const checkpoint = useRef(false)
+  const layerLink = useRef<{ page: string; layer: string }>(undefined)
+  const changingRoute = useRef(0)
+  const workspaceRead = useRef<AbortController>(undefined)
+  const cameras = useRef(new Map<string, Point & { zoom: number }>())
+  const lastPages = useRef(new Map<string, string>())
+  const theme = workspace?.preferences.theme === 'dark' ? 'dark' : 'light'
   const [pageId, setPageId] = useState(starter.pages[0].id)
   const [selection, setSelection] = useState<string[]>([])
   const [textPreview, setTextPreview] = useState<TextPreview>()
-  const [ready, setReady] = useState(false)
   const [spotlight, setSpotlight] = useState<{ id: string }>()
-  const [status, setStatus] = useState<'saved' | 'saving' | 'error'>('saved')
   const [tool, setTool] = useState<Tool>('select')
   const [tab, setTab] = useState<'design' | 'prototype'>('design')
   const [modal, setModal] = useState<Modal>()
@@ -79,9 +82,7 @@ export default function App() {
   const fileRef = useRef(file)
   const pageRef = useRef(pageId)
   pageRef.current = pageId
-  const savedRevision = useRef(0)
   const noticeTimer = useRef<number>(undefined)
-  const history = useRef<{ past: Snapshot[]; future: Snapshot[] }>({ past: [], future: [] })
   const canvasInk = theme === 'dark' ? '#EDEFE8' : '#25272D'
   const themeAction = theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'
   const page = file.pages.find(item => item.id === pageId) ?? file.pages[0]
@@ -98,7 +99,6 @@ export default function App() {
     const root = document.documentElement
     root.dataset.theme = theme
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', getComputedStyle(root).getPropertyValue('--header').trim())
-    try { localStorage.setItem('vectorroom:theme', theme) } catch { /* The session can still switch themes. */ }
   }, [theme])
 
   function message(text: string) {
@@ -107,66 +107,78 @@ export default function App() {
     noticeTimer.current = window.setTimeout(() => setNotice(''), 3800)
   }
 
-  function persist(next: DesignFile, announce = false) {
-    if (cloud?.id === next.id) {
-      room.current?.request()
-      return
-    }
-    const revision = ++savedRevision.current
-    setStatus('saving')
-    saveFile(next).then(() => {
-      if (revision === savedRevision.current) { setStatus('saved'); if (announce) message('Project saved locally') }
-    }).catch(() => {
-      if (revision === savedRevision.current) { setStatus('error'); message('Local storage failed. Download the project before closing this tab.') }
-    })
-  }
-
-  function publish(next: DesignFile, save: boolean) {
-    fileRef.current = next
-    setFile(next)
-    setLibrary(previous => [...previous.filter(item => item.id !== next.id), next])
-    rememberFile(next.id)
-    if (save) persist(next)
-    else { ++savedRevision.current; setStatus('saved') }
-  }
-
-  async function changeLibrary(changes: Changes) {
+  async function refreshWorkspace() {
+    if (!account) return
+    workspaceRead.current?.abort()
+    const request = new AbortController()
+    workspaceRead.current = request
     try {
-      await writeLibrary(changes)
-    } catch {
-      message('Could not save this change. Check storage space in your browser.')
+      const next = await readWorkspace(account, request.signal)
+      if (!request.signal.aborted) { setWorkspace(next); setFailure('') }
+    } catch (error) {
+      if (!request.signal.aborted) setFailure(errorText(error, 'Could not load your files from Supabase.'))
+    }
+  }
+
+  async function changeLibrary(changes: Changes, ifMissing = false) {
+    if (!session || session.user.is_anonymous) {
+      goTo('account')
       return false
     }
-    setEntries(previous => mergeById(previous, changes.entries, changes.purge))
-    setLibrary(previous => mergeById(previous, changes.documents, changes.purge))
+    try { await writeWorkspace(changes, session, ifMissing, workspace?.entries) }
+    catch (error) { message(errorText(error, 'Could not save this change. Try again.')); return false }
+    await refreshWorkspace()
     return true
   }
 
+  async function changePreference(key: string, value: string) {
+    if (!account || session?.user.is_anonymous) { goTo('account'); return }
+    try {
+      await writePreference(account, key, value)
+      setWorkspace(current => current && { ...current, preferences: { ...current.preferences, [key]: value } })
+    } catch (error) { message(errorText(error, 'Could not save your preference.')) }
+  }
+
+  function toggleTheme() { void changePreference('theme', theme === 'dark' ? 'light' : 'dark') }
+
+  async function importLegacy() {
+    if (!account) return false
+    const previous = await readLegacyLibrary()
+    const changes = await legacyChanges(account, previous)
+    if (!changes.entries?.length) { message('No older files or folders were found in this browser.'); return true }
+    if (!await changeLibrary(changes, true)) return false
+    setLegacyAvailable(false)
+    message('Previous files and folders are available in your workspace.')
+    return true
+  }
+
+  const canCheckLegacy = !!workspace && !!account && !session?.user.is_anonymous
   useEffect(() => {
-    let alive = true
-    readLibrary(() => { if (alive) setBlocked(true) }).then(({ files, entries }) => {
-      if (!alive) return
-      const recovered = recoverPendingEdit(files)
-      if (recovered) persist(recovered)
-      setEntries(entries)
-      setLibrary(files)
-      setReady(true)
-    }).catch(() => {
-      if (!alive) return
-      setUnavailable(true)
-      setReady(true)
-    })
-    return () => { alive = false; window.clearTimeout(noticeTimer.current) }
-  }, [])
+    if (!canCheckLegacy || !account || !workspace) return
+    let active = true
+    hasLegacyLibrary(account, new Set(workspace.entries.map(entry => entry.id))).then(found => {
+      if (active) setLegacyAvailable(found)
+    }).catch(() => {})
+    return () => { active = false }
+  }, [canCheckLegacy])
 
   useEffect(() => {
-    if (!screen && ready) rememberPage(file.id, page.id)
-  }, [ready, screen, file.id, page.id])
+    if (!account) return
+    void refreshWorkspace()
+    const refresh = () => { if (!document.hidden && !cloud?.id && !cloud?.invite) void refreshWorkspace() }
+    document.addEventListener('visibilitychange', refresh)
+    const timer = window.setInterval(refresh, 12000)
+    return () => {
+      document.removeEventListener('visibilitychange', refresh)
+      window.clearInterval(timer)
+      workspaceRead.current?.abort()
+    }
+  }, [account, cloud?.id, cloud?.invite])
 
   useEffect(() => {
     const id = cloud?.id
     setRoomView(emptyRoom)
-    if (!id || !account || !session || !cloudClient) return
+    if (!id || !account || !session) return
     const live = new BoardRoom(id, session, () => Boolean(canvas.current?.isEditing()), setRoomView)
     room.current = live
     return () => { live.close(); room.current = null }
@@ -179,131 +191,109 @@ export default function App() {
     fileRef.current = document
     setFile(document)
     if (changed) {
-      setPageId(document.pages.find(page => page.id === rememberPage(document.id))?.id ?? document.pages[0].id)
+      setPageId(document.pages.find(page => page.id === lastPages.current.get(document.id))?.id ?? document.pages[0].id)
       setSelection([])
       setTool('select')
     }
-    setScreen(null)
+    const link = layerLink.current
+    if (!link) return
+    layerLink.current = undefined
+    const target = document.pages.find(page => page.id === link.page)
+    if (target && sceneIndex(target.nodes).get(link.layer)?.visible) {
+      setPageId(target.id)
+      setSelection([link.layer])
+      setSpotlight({ id: link.layer })
+    } else message('This layer is unavailable.')
   }, [roomView.file, cloud?.id])
 
   useEffect(() => {
-    if (!screen || cloud || !ready || unavailable || status !== 'saved') return
-    let alive = true
-    const refresh = () => {
-      if (document.hidden) return
-      readLibrary().then(({ files, entries }) => {
-        if (alive) { setEntries(entries); setLibrary(files) }
-      }).catch(() => message('Could not refresh local files.'))
-    }
-    document.addEventListener('visibilitychange', refresh)
-    return () => { alive = false; document.removeEventListener('visibilitychange', refresh) }
-  }, [ready, screen, unavailable, status, cloud])
+    if (inBoard) lastPages.current.set(file.id, page.id)
+  }, [inBoard, file.id, page.id])
 
   useEffect(() => {
-    function savePending() {
-      const input = document.querySelector<HTMLTextAreaElement>('.canvas-text-edit')
-      const id = input?.dataset.editId
-      if (!input || !id) return
-      const before = fileRef.current
-      if (input.classList.contains('table-cell-input')) input.blur()
-      else canvas.current?.finishActive(false)
-      if (!location.hash.startsWith('#/cloud/')) recordPendingEdit(before, fileRef.current, pageRef.current, id)
-    }
-    window.addEventListener('pagehide', savePending)
-    return () => window.removeEventListener('pagehide', savePending)
-  }, [])
-
-  useEffect(() => {
-    if (!ready && !blocked) return
     const launch = document.getElementById('launch')
-    if (!launch) return
+    if (session === undefined || !launch) return
     launch.classList.add('ready')
     const timer = window.setTimeout(() => launch.remove(), 380)
     return () => window.clearTimeout(timer)
-  }, [ready, blocked])
+  }, [session === undefined])
 
   useLayoutEffect(() => {
-    if (!ready || unavailable) return
-    function navigate() {
-      if (currentHash.current === location.hash) return
-      currentHash.current = location.hash
-      // Browser Back can run before a focused text field receives a blur event.
+    async function navigate() {
+      const requested = location.hash
+      if (currentHash.current === requested) { ++changingRoute.current; return }
+      const attempt = ++changingRoute.current
+      const live = room.current
       document.querySelector<HTMLTextAreaElement>('.canvas-text-edit')?.blur()
       canvas.current?.finishActive(false)
+      if (live && !await live.flush()) {
+        if (attempt !== changingRoute.current) return
+        window.history.replaceState(null, '', currentHash.current || '#/recents')
+        message('Save your changes before leaving this board. Reconnect or retry syncing.')
+        return
+      }
+      if (attempt !== changingRoute.current) return
+      currentHash.current = requested
       setContext(undefined)
       setFileMenu(false)
       setVisiblePanel(undefined)
       setTextPreview(undefined)
       setSpotlight(undefined)
+      setTab('design')
       close()
-      const cloudRoute = location.hash.match(/^#\/cloud(?:\/([\da-f-]{36}))?$/i)
-      const invitation = location.hash.match(/^#\/invite\/([\da-f]{64})$/)
-      if (cloudRoute || invitation) {
-        setCloud({ id: cloudRoute?.[1], invite: invitation?.[1] })
-        setScreen({ section: 'recents' })
+      const params = new URLSearchParams(requested.slice(1))
+      const board = requested.match(/^#\/(?:file|cloud)\/([\da-f-]{36})$/i)?.[1] ?? params.get('board')
+      const invite = requested.match(/^#\/invite\/([\da-f]{64})$/i)?.[1]
+      if (board && /^[\da-f-]{36}$/i.test(board)) {
+        const page = params.get('page')
+        const layer = params.get('layer')
+        layerLink.current = page && layer ? { page, layer } : undefined
+        if (board === fileRef.current.id && layerLink.current) {
+          const target = fileRef.current.pages.find(item => item.id === page)
+          if (target && sceneIndex(target.nodes).get(layer!)?.visible) {
+            setPageId(target.id); setSelection([layer!]); setSpotlight({ id: layer! })
+          }
+          layerLink.current = undefined
+        }
+        setCloud({ id: board })
+        return
+      }
+      layerLink.current = undefined
+      if (invite || (requested === '#/account' && session?.user.is_anonymous)) {
+        setCloud({ invite, profile: requested === '#/account' })
         return
       }
       setCloud(undefined)
-      const params = new URLSearchParams(location.hash.slice(1))
-      const layerLink = params.has('board')
-      const fileId = layerLink ? params.get('board') : location.hash.match(/^#\/file\/([^/]+)$/)?.[1]
-      const target = catalog.live.find(item => item.id === fileId)
-      const sheet = target && isFile(target) && target.file.pages.find(item => item.id === params.get('page'))
-      const id = params.get('layer') ?? ''
-      if (layerLink && (!sheet || !sceneIndex(sheet.nodes).get(id)?.visible)) {
-        message('This layer is unavailable. Local links only open in the browser that saved the project.')
-      } else if (target && isFile(target)) {
-        if (layerLink) {
-          currentHash.current = '#/file/' + target.id
-          window.history.replaceState(null, '', currentHash.current)
-        }
-        if (target.file !== fileRef.current) {
-          history.current = { past: [], future: [] }
-          publish(target.file, false)
-          setPageId(target.file.pages.find(item => item.id === rememberPage(target.id))?.id ?? target.file.pages[0].id)
-        }
-        checkpoint.current = false
-        setSelection(layerLink ? [id] : [])
-        setTool('select')
-        setTab('design')
-        setScreen(null)
-        if (sheet && layerLink) {
-          setPageId(sheet.id)
-          setSpotlight({ id })
-        }
-        void changeLibrary({ entries: [{ ...metadata(target), viewed: Date.now(), hidden: false }] })
-        return
-      } else if (fileId) message('This file is unavailable. Check Trash or open the link in the original browser.')
-      const requested = routeFromHash()
-      let route = requested
-      if (route.section === 'folder' && !catalog.locations.some(folder => folder.id === route.id)) {
-        route = { section: 'folders' }
-        message('This folder is unavailable. Check Trash or the original browser.')
-      }
+      const route = routeFromHash()
       backTo.current = route.section === 'folder' ? 'folder/' + route.id : route.section
-      if (fileId || layerLink || route !== requested) {
-        currentHash.current = '#/' + backTo.current
-        window.history.replaceState(null, '', currentHash.current)
-      }
       setScreen(route)
     }
-    navigate()
+    void navigate()
     window.addEventListener('hashchange', navigate)
     return () => window.removeEventListener('hashchange', navigate)
-  }, [ready, unavailable, catalog])
+  }, [account, session?.user.is_anonymous])
 
   useEffect(() => {
-    const name = cloud ? (inBoard ? file.name : 'Cloud boards') : screen && (catalog.byId.get(screen.id ?? '')?.name ?? (screen.section[0].toUpperCase() + screen.section.slice(1)).replace('-', ' '))
-    document.title = (name ?? file.name) + ' – vectorjam'
-  }, [cloud, inBoard, screen, file.name, catalog])
+    if (session?.user.is_anonymous === false && cloud?.profile) goTo('recents')
+  }, [session?.user.is_anonymous, cloud?.profile])
+
+  useEffect(() => {
+    if (!workspace || !session || session.user.is_anonymous || !inBoard) return
+    const entry = workspace.entries.find(entry => entry.id === file.id)
+    if (entry?.type !== 'file' || entry.trashed) return
+    void writeWorkspace({ entries: [{ ...entry, viewed: Date.now(), hidden: false }] }, session, false, [entry]).catch(() => {})
+  }, [inBoard, file.id, account])
+
+  useEffect(() => {
+    const name = inBoard ? file.name : catalog.byId.get(screen.id ?? '')?.name ?? (screen.section[0].toUpperCase() + screen.section.slice(1)).replace('-', ' ')
+    document.title = name + ' – vectorjam'
+  }, [inBoard, screen, file.name, catalog])
 
   async function copyLayerLink(id: string) {
     const url = new URL(location.href)
     url.hash = new URLSearchParams({ board: file.id, page: page.id, layer: id }).toString()
-    try {
-      await navigator.clipboard.writeText(url.href)
-      message('Layer link copied. Opens in this browser profile only.')
-    } catch { message('Could not copy this link. Allow clipboard access and try again.') }
+    try { await navigator.clipboard.writeText(url.href); message('Layer link copied.') }
+    catch { message('Could not copy this link. Allow clipboard access and try again.') }
   }
 
   async function createFromEditor(next: DesignFile) {
@@ -311,44 +301,11 @@ export default function App() {
     if (await changeLibrary({ entries: [fileEntry(next, parent)], documents: [next] })) goTo('file/' + next.id)
   }
 
-  function backToFiles() {
-    canvas.current?.finishActive(false)
-    goTo(inBoard ? 'cloud' : backTo.current)
-  }
-
-  async function publishToCloud(source: DesignFile) {
-    if (!session || publishing) return
-    setPublishing(true)
-    try {
-      const id = await createBoard(source, session)
-      goTo('cloud/' + id)
-    } catch (error) { message(errorText(error, 'Could not create the online board.')) }
-    finally { setPublishing(false) }
-  }
-
-  async function newCloudBoard(kind: FileKind) {
-    const file = { ...makeFile(kind === 'jam' ? 'Untitled board' : 'Untitled design'), kind }
-    if (kind === 'jam') file.pages[0].name = 'Page 1'
-    else file.pages[0].nodes.push(makeNode('frame', { x: 0, y: 0, w: 1440, h: 1024 }, { name: 'Desktop', fill: '#FFFFFF' }))
-    await publishToCloud(file)
-  }
-
-  useEffect(() => {
-    const source = copyAfterSignIn.current
-    if (session && cloud && !cloud.id && !cloud.invite && source) {
-      copyAfterSignIn.current = undefined
-      void publishToCloud(source)
-    }
-  }, [account, cloud])
+  function backToFiles() { goTo(backTo.current) }
 
   function updateFile(change: (next: DesignFile) => void, nextSelection = selection, nextPageId = page.id) {
     if (readOnly) return
     const previous = fileRef.current
-    if (!inBoard && !checkpoint.current) {
-      checkpoint.current = true
-      void writeLibrary({ versions: [revision(previous, 'Before editing')] })
-        .catch(() => message('Could not save a history snapshot. Check available storage.'))
-    }
     const next = clone(previous)
     change(next)
     const remaining = components.size ? allComponents(next) : components
@@ -360,21 +317,11 @@ export default function App() {
       }
     }
     next.updated = Date.now()
-    if (inBoard) {
-      room.current?.change(previous, next)
-      fileRef.current = next
-      setFile(next)
-      setPageId(nextPageId)
-      setSelection(nextSelection)
-      return
-    }
-    const timeline = history.current
-    timeline.past.push({ document: previous, pageId: page.id, selection })
-    if (timeline.past.length > 65) timeline.past.shift()
-    timeline.future = []
+    room.current?.change(previous, next)
+    fileRef.current = next
+    setFile(next)
     setPageId(nextPageId)
     setSelection(nextSelection)
-    publish(next, true)
   }
 
   function commit(nodes: SceneNode[], nextSelection = selection) {
@@ -392,18 +339,8 @@ export default function App() {
   }
 
   function snapshot(direction: 'past' | 'future') {
-    if (inBoard) {
-      room.current?.undo(direction === 'future')
-      setSelection([])
-      return
-    }
-    const item = history.current[direction].pop()
-    if (!item) return
-    history.current[direction === 'past' ? 'future' : 'past'].push({ document: fileRef.current, pageId: page.id, selection })
-    setPageId(item.pageId)
-    setSelection(item.selection)
-    setTool('select')
-    publish({ ...item.document, updated: Date.now() }, true)
+    room.current?.undo(direction === 'future')
+    setSelection([])
   }
 
   function choosePage(id: string) {
@@ -700,10 +637,10 @@ export default function App() {
   }
 
   useEffect(() => {
-    if (screen || (cloud && !inBoard)) return
+    if (!inBoard) return
     function isTyping(target: EventTarget | null) { return target instanceof HTMLElement && Boolean(target.closest('input, textarea, select, [contenteditable=true]')) }
     function keydown(event: KeyboardEvent) {
-      if (event.defaultPrevented || isTyping(event.target) || modal || !ready) return
+      if (event.defaultPrevented || isTyping(event.target) || modal) return
       const cmd = event.ctrlKey || event.metaKey
       const key = /^[\u0600-\u06ff\u200c]$/.test(event.key) && event.code.startsWith('Key')
         ? event.code.slice(3).toLowerCase() : event.key.toLowerCase()
@@ -733,7 +670,10 @@ export default function App() {
       else if (cmd && key === 'g') action = event.shiftKey ? ungroup : () => nest('group')
       else if (cmd && key === 'k' && event.altKey) action = () => nest('component')
       else if (cmd && key === 'k' && event.shiftKey) action = () => imageInput.current?.click()
-      else if (cmd && key === 's') action = event.shiftKey ? exportProject : () => persist(fileRef.current, true)
+      else if (cmd && key === 's') action = event.shiftKey ? exportProject : () => {
+        canvas.current?.finishActive(false)
+        void room.current?.flush().then(saved => message(saved ? 'Saved to your account' : 'Unable to sync. Keep this tab open and retry.'))
+      }
       else if (cmd && key === 'a') action = () => setSelection(page.nodes.filter(node => node.visible && !node.locked).map(node => node.id))
       else if (cmd && key === 'enter') action = showPreview
       else if (!cmd && key === 'enter' && (!(event.target instanceof HTMLButtonElement) || event.target.classList.contains('layer-name'))) {
@@ -769,7 +709,7 @@ export default function App() {
       if (event.type === 'cut') removeLayers()
     }
     function paste(event: ClipboardEvent) {
-      if (readOnly || isTyping(event.target) || modal || !event.clipboardData || !ready) return
+      if (readOnly || isTyping(event.target) || modal || !event.clipboardData) return
       const images = Array.from(event.clipboardData.files).filter(item => item.type.startsWith('image/'))
       if (images.length) { event.preventDefault(); void addImages(images); return }
       const value = event.clipboardData.getData('text/plain')
@@ -817,18 +757,13 @@ export default function App() {
     }
   }
 
-  if (!ready && !blocked) return null
-  if (!ready || unavailable) return <div className="library-error">
-    <span className="brand-mark"><BrandMark /></span>
-    <h2>{unavailable ? 'Local storage unavailable' : 'Waiting for other Vectorjam tabs'}</h2>
-    <p>{unavailable ? 'Enable browser storage to open your projects.' : 'Close older Vectorjam tabs to finish updating your library. This page will continue automatically.'}</p>
-    {unavailable && <button className="secondary-button" onClick={() => location.reload()}>Retry</button>}
-  </div>
   const toast = notice && <div className="toast" role="status"><span>{notice}</span><button aria-label="Dismiss message" className="icon-button small" onClick={() => setNotice('')}><X size={15} /></button></div>
-  if (cloud && !inBoard) return <CloudHub session={session} board={cloud.id} invite={cloud.invite} room={roomView} logo={<BrandMark />}
-    publishing={publishing} onCreate={newCloudBoard} onImport={publishToCloud} onRetry={() => room.current?.request(true, 0)}>{toast}</CloudHub>
-  if (screen) return <Dashboard route={screen} library={catalog} onChange={changeLibrary} notify={message}
-    online={!!cloudClient} logo={<BrandMark />} dark={theme === 'dark'} toggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{toast}</Dashboard>
+  if (!inBoard && (!session || cloud || !workspace)) return <CloudGate key={cloud?.invite ?? cloud?.id ?? 'workspace'}
+    session={session} board={cloud?.id} invite={cloud?.invite} profile={cloud?.profile} room={roomView}
+    logo={<BrandMark />} failure={failure} onRetry={cloud?.id ? () => room.current?.request(true, 0) : refreshWorkspace}>{toast}</CloudGate>
+  if (!inBoard && workspace && session) return <Dashboard route={screen} library={catalog} onChange={changeLibrary} notify={message}
+    roles={workspace.roles} preferences={workspace.preferences} onPreference={changePreference} onImportLegacy={importLegacy} legacyAvailable={legacyAvailable}
+    profile={<CloudProfile session={session} />} logo={<BrandMark />} dark={theme === 'dark'} toggleTheme={toggleTheme}>{toast}</Dashboard>
 
   return <main className="app" data-rulers={rulers}>
     <header className="app-header">
@@ -838,46 +773,42 @@ export default function App() {
         <div className="file-popover"><button className="file-title" aria-label={`Project menu: ${file.name}`} aria-expanded={fileMenu} onClick={() => { setFileMenu(!fileMenu); setContext(undefined) }}><span dir="auto">{file.name}</span><ChevronDown size={13} /></button>
           {fileMenu && <div className="popover file-menu">
             {menuItem(<FolderOpen size={15} />, 'Back to files', backToFiles)}
-            {!inBoard && <>
+            {!readOnly && <>
               {menuItem(<FilePlus2 size={15} />, 'New project', () => void createFromEditor({ ...makeFile(), kind: file.kind }))}
               {menuItem(<Scan size={15} />, 'Open jam sample', () => void createFromEditor(createJam()))}
               {menuItem(<FileUp size={15} />, 'Import project', () => projectInput.current?.click())}
-              {cloudClient && menuItem(<CloudUpload size={15} />, 'Copy to cloud', () => setModal('cloud-copy'))}
             </>}
             {!readOnly && menuItem(<Pencil size={15} />, 'Rename project', () => setModal('rename'))}
             {menuItem(<Play size={15} />, 'Present board', presentBoard)}
             <div className="menu-line" />
-            {!readOnly && menuItem(<Undo2 size={15} />, 'Undo', () => snapshot('past'), 'Ctrl Z', !inBoard && !history.current.past.length)}
-            {!readOnly && menuItem(<Redo2 size={15} />, 'Redo', () => snapshot('future'), 'Ctrl ⇧ Z', !inBoard && !history.current.future.length)}
+            {!readOnly && menuItem(<Undo2 size={15} />, 'Undo', () => snapshot('past'), 'Ctrl Z')}
+            {!readOnly && menuItem(<Redo2 size={15} />, 'Redo', () => snapshot('future'), 'Ctrl ⇧ Z')}
             <div className="menu-line" />
             {menuItem(<ArrowDownToLine size={15} />, 'Download project', exportProject, 'Ctrl ⇧ S')}
             {menuItem(<CircleHelp size={15} />, 'Keyboard shortcuts', () => setModal('help'), '?')}
           </div>}
         </div>
-        {inBoard ? <button className="cloud-sync" onClick={() => room.current?.request(true, 0)} data-status={roomView.status}
+        <button className="cloud-sync" onClick={() => room.current?.request(true, 0)} data-status={roomView.status}
           title={roomView.detail ?? (readOnly ? roleLabel[roomView.role!] : 'Refresh online board')}>
           <span aria-hidden="true" />{roomView.status === 'error' ? 'Sync issue' : roomView.status === 'offline' ? 'Offline' :
             roomView.status === 'saving' ? 'Syncing' : readOnly ? roleLabel[roomView.role!] : 'Synced'}
-        </button> : <span title={status === 'error' ? 'Local storage failed. Download the project to save a copy.' : status === 'saving' ? 'Saving project' : 'Saved locally'} role="status" className={`save-status ${status}`}>
-          {status === 'error' ? <CloudAlert size={14} /> : <Check size={14} />}<span>{status === 'saving' ? 'Saving…' : status === 'error' ? 'Save failed' : 'Saved locally'}</span>
-        </span>}
+        </button>
         <span className="header-divider" aria-hidden="true" />
         <button ref={layersToggle} className="page-trigger" title={'Pages and layers · ' + page.name} aria-label="Toggle layers panel" aria-controls="layers-panel" aria-expanded={visiblePanel === 'layers'} onClick={() => setVisiblePanel(visiblePanel === 'layers' ? undefined : 'layers')}><PanelLeft size={16} /><span dir="auto">{page.name}</span></button>
       </div>
       <div className="header-actions">
-        {inBoard ? <>
           <div className="cloud-presence" aria-label={roomView.peers.length + 1 + ' people online'}>
             {roomView.peers.slice(0, 4).map(peer => <span key={peer.peer} title={peer.name} style={{ background: peer.color }}>{peer.name.slice(0, 1).toUpperCase()}</span>)}
           </div>
           <button className="icon-button" title="Page comments" aria-label="Page comments" onClick={() => setModal('cloud-comments')}><MessageSquare size={17} /></button>
           <button className="accent-button cloud-share" title="Share board" aria-label="Share board" onClick={() => setModal('cloud-share')}><Share size={15} /><span>Share</span></button>
-        </> : <BoardTimer />}
+        <BoardTimer />
         <span className="header-divider" aria-hidden="true" />
         {!readOnly && <div className="panel-controls" role="group" aria-label="Workspace panels">
           <button ref={inspectorToggle} className="icon-button" title="Inspector" aria-label="Toggle inspector" aria-controls="inspector-panel" aria-expanded={visiblePanel === 'inspector'} onClick={() => setVisiblePanel(visiblePanel === 'inspector' ? undefined : 'inspector')}><PanelRight size={17} /></button>
         </div>}
         <span className="header-divider" aria-hidden="true" />
-        <button type="button" className="icon-button theme-toggle" title={themeAction} aria-label={themeAction} onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}>
+        <button type="button" className="icon-button theme-toggle" title={themeAction} aria-label={themeAction} onClick={toggleTheme}>
           {theme === 'light' ? <Moon size={16} /> : <Sun size={17} />}
         </button>
         <button className="icon-button" title={frames.length ? 'Preview prototype' : 'Present board'} aria-label={frames.length ? 'Preview prototype' : 'Present board'} onClick={showPreview}><Play size={16} /></button>
@@ -893,8 +824,11 @@ export default function App() {
         onRename={rename} renameLayer={renameLayer} onRenameDone={() => setRenameLayer(undefined)} onVisibility={node => adjust(node.id, { visible: !node.visible }, true)}
         onLock={node => adjust(node.id, { locked: !node.locked }, true)} onDrop={layerDrop} onContext={showContext}
         onPageContext={(point, id) => setContext({ point, id, page: true })} components={components} onInstance={addInstance} />}
-      <Canvas key={file.id + ':' + page.id + (readOnly ? ':view' : '')} cameraKey={file.id + ':' + page.id} spotlight={spotlight} onFocused={() => setSpotlight(undefined)}
-        readOnly={readOnly} cursors={inBoard ? roomView.cursors : undefined} onCursor={inBoard ? point => room.current?.cursor(page.id, point) : undefined}
+      <Canvas key={file.id + ':' + page.id + (readOnly ? ':view' : '')} camera={cameras.current.get(file.id + ':' + page.id)}
+        onCamera={view => cameras.current.set(file.id + ':' + page.id, view)}
+        paper={stickyColors.find(color => color.fill === workspace?.preferences.paper)?.fill ?? stickyColors[0].fill}
+        onPaper={fill => void changePreference('paper', fill)} spotlight={spotlight} onFocused={() => setSpotlight(undefined)}
+        readOnly={readOnly} cursors={roomView.cursors} onCursor={point => room.current?.cursor(page.id, point)}
         control={canvas} page={page} components={components} selection={selection} onSelect={setSelection} tool={tool} onTool={chooseTool} onCommit={commit} onTextPreview={setTextPreview}
         canvasInk={canvasInk} onImage={() => imageInput.current?.click()} onDropImages={(files, point) => void addImages(files, point)} onContext={showContext} onRename={editLayerName}
         prototype={visiblePanel === 'inspector' && tab === 'prototype'} rulers={rulers} onRulers={setRulers} snap={snap} onSnap={setSnap} />
@@ -913,7 +847,7 @@ export default function App() {
       </> : <>
         {menuItem(<Pencil size={15} />, 'Rename layer', () => editLayerName(active?.node.id), 'F2', !active?.editable)}
         {menuItem(<Copy size={15} />, 'Duplicate', duplicate, 'Ctrl D', !picked.length)}
-        {!inBoard && active?.visible && menuItem(<Link2 size={15} />, 'Copy local link to layer', () => void copyLayerLink(active.node.id), undefined, status === 'error')}
+        {active?.visible && menuItem(<Link2 size={15} />, 'Copy link to layer', () => void copyLayerLink(active.node.id))}
         {menuItem(<Group size={15} />, 'Group', () => nest('group'), 'Ctrl G', !picked.length)}
         {picked.length > 0 && menuItem(<Scan size={15} />, 'Create section from selection', () => nest('section'))}
         {active?.node.type === 'section' && menuItem(<Ungroup size={15} />, 'Remove section, keep layers', () => ungroup('section'))}
@@ -953,18 +887,9 @@ export default function App() {
     {modal === 'preview' && previewStart && <PrototypeDialog frames={frames} start={previewStart} components={components} close={close} />}
     {modal === 'present' && <BoardPresentation page={page} components={components} close={close} />}
     {modal === 'help' && <ShortcutsDialog close={close} />}
-    {modal === 'cloud-copy' && <Dialog title="Copy to cloud" close={close} className="cloud-dialog">
-      <div className="cloud-dialog-body"><strong dir="auto">{file.name}</strong><p>Create a private online copy with all pages and images so you can invite teammates.</p></div>
-      <footer className="dialog-footer"><button className="secondary-button" onClick={close}>Cancel</button>
-        <button className="accent-button" disabled={publishing} onClick={() => {
-          if (session) void publishToCloud(fileRef.current)
-          else { copyAfterSignIn.current = fileRef.current; goTo('cloud') }
-        }}><CloudUpload size={15} />{session ? 'Copy board online' : 'Sign in and copy'}</button>
-      </footer>
-    </Dialog>}
-    {inBoard && roomView.role && modal === 'cloud-share' && <ShareBoard id={file.id} name={file.name} role={roomView.role}
+    {roomView.role && modal === 'cloud-share' && <ShareBoard id={file.id} name={file.name} role={roomView.role}
       members={roomView.members} refresh={() => room.current?.request(true, 0)} close={close} />}
-    {inBoard && roomView.role && modal === 'cloud-comments' && <BoardComments id={file.id} page={page.id} role={roomView.role}
+    {roomView.role && modal === 'cloud-comments' && <BoardComments id={file.id} page={page.id} role={roomView.role}
       members={roomView.members} close={close} />}
     {toast}
   </main>

@@ -3,7 +3,8 @@ import type { RealtimeChannel, Session } from '@supabase/supabase-js'
 import type { DesignFile, Point } from '../model'
 import { canEdit, displayName, errorText, requireClient, type Member, type Role } from './api'
 import { applyDocument, fromBase64, localEdit, readDocument, remoteEdit, restoreEdit, toBase64 } from './document'
-import { clearUpdates, queueUpdate, readPending } from './outbox'
+import { clearUpdates, readPending } from './outbox'
+import { outline } from './workspace'
 
 export type Peer = { peer: string; user: string; name: string; color: string }
 export type RemoteCursor = Peer & Point & { page: string; seen: number }
@@ -34,6 +35,9 @@ export class BoardRoom {
   private channel?: RealtimeChannel
   private snapshot: RoomView = emptyRoom
   private pending = new Set<string>()
+  private recovered = new Set<string>()
+  private checkpoint: string | null = crypto.randomUUID()
+  private waiting = new Set<(saved: boolean) => void>()
   private revision = -1
   private updated = 0
   private disconnected = false
@@ -47,7 +51,6 @@ export class BoardRoom {
   private frame?: number
   private connected = false
   private sentAt = 0
-  private durable = true
   private peer = crypto.randomUUID()
   private client = requireClient()
   private key: string
@@ -66,30 +69,30 @@ export class BoardRoom {
     if (this.disconnected) return
     this.snapshot = { ...this.snapshot, ...patch, pending: this.pending.size }
     this.emit(this.snapshot)
+    const status = this.snapshot.status
+    if (status === 'saved' || status === 'offline' || status === 'error' || status === 'denied') {
+      this.waiting.forEach(resolve => resolve(status === 'saved' || status === 'denied'))
+      this.waiting.clear()
+    }
   }
 
-  private changedDoc = (update: Uint8Array, origin: unknown) => {
+  private changedDoc = (_update: Uint8Array, origin: unknown) => {
     if (this.disconnected) return
     this.changed = true
     if (origin === remoteEdit || origin === restoreEdit) return
-    const id = crypto.randomUUID()
-    this.pending.add(id)
-    void queueUpdate({ id, room: this.key, update }).catch(() => {
-      this.durable = false
-      this.update({ detail: 'The browser could not save a recovery copy. Keep this tab open until the board is saved.' })
-    })
+    this.pending.add(crypto.randomUUID())
     this.update({ status: 'saving' })
     this.request(false)
   }
 
   private protectPending = (event: BeforeUnloadEvent) => {
-    if (this.pending.size && !this.durable) {
+    if (this.pending.size || this.visibleEdit()) {
       event.preventDefault()
       event.returnValue = ''
     }
   }
 
-  private disconnection = () => this.update({ status: 'offline' })
+  private disconnection = () => this.update({ status: 'offline', detail: 'Reconnect and keep this tab open until your changes sync.' })
   private reconnect = () => this.request(true, 0)
 
   private paint = () => {
@@ -108,6 +111,13 @@ export class BoardRoom {
     this.pull ||= refresh
     window.clearTimeout(this.timer)
     this.timer = window.setTimeout(() => void this.run(), delay)
+  }
+
+  flush() {
+    if (!this.pending.size || this.snapshot.status === 'denied') return Promise.resolve(true)
+    if (!navigator.onLine || this.disconnected) return Promise.resolve(false)
+    this.request(false, 0)
+    return new Promise<boolean>(resolve => this.waiting.add(resolve))
   }
 
   private async fetchBoard() {
@@ -133,7 +143,7 @@ export class BoardRoom {
       if (state.error) throw state.error
       if (this.disconnected) return false
       if (!canEdit(role) && this.pending.size) {
-        // Keep local recovery entries, but never show unapproved changes in read-only mode.
+        // Replace unapproved changes with the latest shared state when edit access is revoked.
         this.undoManager.destroy()
         this.doc.destroy()
         this.doc = new Y.Doc()
@@ -155,6 +165,7 @@ export class BoardRoom {
         for (const entry of recovery) {
           Y.applyUpdate(this.doc, entry.update, restoreEdit)
           this.pending.add(entry.id)
+          this.recovered.add(entry.id)
         }
       }
       this.initial = false
@@ -178,14 +189,18 @@ export class BoardRoom {
         const sent = [...this.pending]
         const state = toBase64(Y.encodeStateAsUpdate(this.doc))
         if (state.length > 25000000) throw Error('This board is too large to sync. Download a copy or remove some large images.')
+        const file = readDocument(this.doc, this.id, this.updated)
         const result = await this.client.rpc('vj_save_board', {
-          p_board: this.id, p_revision: this.revision, p_name: String(this.doc.getMap('file').get('name') ?? 'Untitled'), p_state: state,
+          p_board: this.id, p_revision: this.revision, p_name: file.name.trim() || 'Untitled', p_state: state,
+          p_outline: outline(file), p_checkpoint: this.checkpoint,
         }).abortSignal(this.controller.signal)
         if (result.error) throw result.error
         if (result.data === -1) { this.pull = true; return }
         this.revision = Number(result.data)
+        this.checkpoint = null
         sent.forEach(id => this.pending.delete(id))
-        void clearUpdates(sent).catch(() => {})
+        const recovered = sent.filter(id => this.recovered.delete(id))
+        void clearUpdates(recovered).catch(() => {})
         if (this.connected) void this.channel?.send({
           type: 'broadcast', event: 'saved', payload: { revision: this.revision },
         })
@@ -264,6 +279,8 @@ export class BoardRoom {
 
   close() {
     this.disconnected = true
+    this.waiting.forEach(resolve => resolve(false))
+    this.waiting.clear()
     this.controller.abort()
     window.clearInterval(this.poll)
     window.clearTimeout(this.timer)

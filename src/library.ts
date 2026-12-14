@@ -8,7 +8,14 @@ export type Entry = Folder | FileEntry
 export type FileItem = FileEntry & { file: DesignFile; name: string; updated: number }
 export type Item = Folder | FileItem
 export type Revision = { id: string; fileId: string; date: number; name: string; document: DesignFile }
-export type Changes = { entries?: Entry[]; documents?: DesignFile[]; purge?: string[]; versions?: Revision[] }
+export type Changes = {
+  entries?: Entry[]
+  documents?: DesignFile[]
+  purge?: string[]
+  versions?: Revision[]
+  rename?: { id: string; name: string }
+  restore?: Revision
+}
 export type Section = 'recents' | 'drafts' | 'folders' | 'folder' | 'starred' | 'trash' | 'resources' | 'all' | 'shared-files' | 'shared-folders'
 export type Route = { section: Section; id?: string }
 export const colors = { Blue: '#709ce2', Violet: '#9976dc', Pink: '#e883ab', Coral: '#f07e61', Gold: '#efb441', Green: '#5fb897', Gray: '#a5b1c4' }

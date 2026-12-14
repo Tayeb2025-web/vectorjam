@@ -1,14 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { ArrowLeft, ArrowRight, Cloud, Copy, FileUp, KeyRound, Link, LoaderCircle, MessageSquare, Plus, RefreshCw, Shield, Trash2, Users } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Cloud, Copy, Github, KeyRound, Link, LoaderCircle, MessageSquare, RefreshCw, Shield, Trash2, Users } from 'lucide-react'
 import { Dialog } from '../Dialogs'
-import { TypeIcon } from '../FilePreview'
-import { goTo, type FileKind } from '../library'
-import type { DesignFile } from '../model'
-import { parseDesign } from '../storage'
+import { goTo } from '../library'
 import {
-  acceptInvite, canComment, changeMember, cloudClient, comment, displayName, errorText, listBoards, readComments,
-  passkeys, requireClient, revokeInvites, roleLabel, shareInvite, type CloudBoard, type CloudComment, type InviteRole, type Member, type Role,
+  acceptInvite, canComment, changeMember, cloudClient, comment, displayName, errorText, githubEnabled, readComments,
+  passkeys, previousGuestSession, requireClient, revokeInvites, roleLabel, shareInvite, type CloudComment, type InviteRole, type Member, type Role,
 } from './api'
 import type { RoomView } from './room'
 
@@ -22,23 +19,34 @@ export function useCloudAuth() {
   return session
 }
 
-function SignIn({ invite }: { invite?: string }) {
+export function AccountForm({ invite, guest = false }: { invite?: string; guest?: boolean }) {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [mode, setMode] = useState<'guest' | 'login' | 'signup'>('guest')
+  const [mode, setMode] = useState<'login' | 'signup'>('login')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
-  async function submit(event: FormEvent) {
-    event.preventDefault()
+  const [github, setGithub] = useState(false)
+  const [hasPreviousGuest] = useState(() => !guest && Boolean(previousGuestSession()))
+  useEffect(() => { void githubEnabled().then(setGithub) }, [])
+
+  async function action(run: () => Promise<void>) {
     if (busy) return
     setBusy(true)
     setMessage('')
-    try {
+    try { await run() }
+    catch (error) { setMessage(errorText(error, 'Could not sign in. Try again.')) }
+    finally { setBusy(false) }
+  }
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    void action(async () => {
       const auth = requireClient().auth
-      if (mode === 'guest') {
-        const { error } = await auth.signInAnonymously({ options: { data: { display_name: name.trim() } } })
+      if (guest) {
+        const { error } = await auth.updateUser({ email: email.trim() }, { emailRedirectTo: location.origin })
         if (error) throw error
+        setMessage('Confirm your email from this browser to keep your guest boards.')
       } else if (mode === 'login') {
         const { error } = await auth.signInWithPassword({ email: email.trim(), password })
         if (error) throw error
@@ -50,47 +58,53 @@ function SignIn({ invite }: { invite?: string }) {
         if (error) throw error
         if (!data.session) setMessage('Check your email for a confirmation link, then sign in here.')
       }
-    } catch (error) { setMessage(errorText(error, 'Could not sign in. Try again.')) }
-    finally { setBusy(false) }
+    })
   }
   return <div className="cloud-entry">
     <span className="cloud-symbol"><Users size={23} /></span>
-    <h1>{invite ? 'Join a shared board' : 'Your cloud workspace'}</h1>
-    <p>{mode === 'guest' ? 'Use a display name to join from this browser.' : 'Use an email and password to open your boards on other devices.'}</p>
+    <h1>{guest ? 'Secure your guest account' : invite ? 'Join a shared board' : 'Sign in to Vectorjam'}</h1>
+    <p>{guest ? 'Link a sign-in method to keep access to your boards on other devices.' : 'Open your files and folders from any device.'}</p>
+    {github && <button className="accent-button cloud-oauth" disabled={busy} onClick={() => void action(async () => {
+      const auth = requireClient().auth
+      const options = { redirectTo: location.origin }
+      const result = guest ? await auth.linkIdentity({ provider: 'github', options }) : await auth.signInWithOAuth({ provider: 'github', options })
+      if (result.error) throw result.error
+    })}><Github size={17} />{guest ? 'Link GitHub' : 'Continue with GitHub'}</button>}
     <form className="cloud-form" onSubmit={submit}>
-      {mode !== 'login' && <label>Display name<input required maxLength={60} autoComplete="nickname" dir="auto" value={name} onChange={e => setName(e.target.value)} placeholder="Your name" /></label>}
-      {mode !== 'guest' && <>
-        <label>Email<input required type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} /></label>
-        <label>Password<input required type="password" minLength={mode === 'signup' ? 8 : undefined} autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} value={password} onChange={e => setPassword(e.target.value)} /></label>
-      </>}
-      <button className="accent-button" disabled={busy || (mode !== 'login' && !name.trim())}>
-        {busy && <LoaderCircle className="cloud-spin" size={16} />}{mode === 'guest' ? 'Continue as guest' : mode === 'login' ? 'Sign in' : 'Create account'}<ArrowRight size={16} />
+      {!guest && mode === 'signup' && <label>Display name<input required maxLength={60} autoComplete="nickname" dir="auto" value={name} onChange={e => setName(e.target.value)} placeholder="Your name" /></label>}
+      <label>Email<input required type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} /></label>
+      {!guest && <label>Password<input required type="password" minLength={mode === 'signup' ? 8 : undefined} autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} value={password} onChange={e => setPassword(e.target.value)} /></label>}
+      <button className="secondary-button" disabled={busy || (!guest && mode === 'signup' && !name.trim())}>
+        {busy && <LoaderCircle className="cloud-spin" size={16} />}{guest ? 'Link email' : mode === 'login' ? 'Sign in' : 'Create account'}<ArrowRight size={16} />
       </button>
       {message && <p className="cloud-feedback" role="status">{message}</p>}
     </form>
-    <div className="cloud-auth-modes">
-      {passkeys && <button disabled={busy} onClick={async () => {
-        setBusy(true)
-        setMessage('')
-        try {
-          const { error } = await requireClient().auth.signInWithPasskey()
-          if (error) throw error
-        } catch (error) { setMessage(errorText(error, 'Could not sign in with a passkey.')) }
-        finally { setBusy(false) }
-      }}>Sign in with passkey</button>}
-      {mode !== 'guest' && <button onClick={() => { setMode('guest'); setMessage('') }}>Continue as guest</button>}
-      {mode !== 'login' && <button onClick={() => { setMode('login'); setMessage('') }}>Sign in with email</button>}
-      {mode === 'login' && <button onClick={() => { setMode('signup'); setMessage('') }}>Create account</button>}
-    </div>
-    {mode === 'guest' && <small>Guest access is tied to this browser profile.</small>}
+    {!guest && <div className="cloud-auth-modes">
+      {passkeys && <button disabled={busy} onClick={() => void action(async () => {
+        const { error } = await requireClient().auth.signInWithPasskey()
+        if (error) throw error
+      })}>Sign in with passkey</button>}
+      {hasPreviousGuest && <button disabled={busy} onClick={() => void action(async () => {
+        const previous = previousGuestSession()
+        if (!previous) throw Error('The previous guest session is unavailable.')
+        const { error } = await requireClient().auth.setSession(previous)
+        if (error) throw error
+        goTo('account')
+      })}>Recover previous guest boards</button>}
+      <button disabled={busy} onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setMessage('') }}>
+        {mode === 'login' ? 'Create an account' : 'Sign in with email'}
+      </button>
+    </div>}
+    {guest && <button className="secondary-button" onClick={() => goTo('recents')}>Back to files</button>}
   </div>
 }
 
-function CloudProfile({ session }: { session: Session }) {
+export function CloudProfile({ session }: { session: Session }) {
   const [busy, setBusy] = useState(false)
   const [detail, setDetail] = useState('')
   return <div className="cloud-profile">
-    <span dir="auto" title={session.user.is_anonymous ? 'Guest access is tied to this browser profile' : undefined}>{displayName(session)}</span>
+    <span dir="auto">{displayName(session)}</span>
+    {session.user.is_anonymous && <button className="secondary-button" onClick={() => goTo('account')}><KeyRound size={14} />Secure account</button>}
     {passkeys && !session.user.is_anonymous && <button className="secondary-button" disabled={busy} onClick={async () => {
       setBusy(true)
       setDetail('')
@@ -106,86 +120,43 @@ function CloudProfile({ session }: { session: Session }) {
   </div>
 }
 
-export function CloudHub({ session, board, invite, room, logo, onCreate, onImport, onRetry, publishing, children }: {
-  session: Session | null | undefined; board?: string; invite?: string; room: RoomView; logo: ReactNode
-  onCreate: (kind: FileKind) => Promise<void>; onImport: (file: DesignFile) => Promise<void>
-  onRetry: () => void; publishing: boolean; children?: ReactNode
+export function CloudGate({ session, board, invite, profile, room, logo, failure, onRetry, children }: {
+  session: Session | null | undefined; board?: string; invite?: string; profile?: boolean; room: RoomView; logo: ReactNode
+  failure?: string; onRetry: () => void; children?: ReactNode
 }) {
-  const [boards, setBoards] = useState<CloudBoard[]>()
-  const [failure, setFailure] = useState('')
+  const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [reload, setReload] = useState(0)
-  const [importError, setImportError] = useState('')
-  const picker = useRef<HTMLInputElement>(null)
-  const uid = session?.user.id
-  useEffect(() => {
-    if (!uid || invite || board) return
-    const abort = new AbortController()
-    setFailure('')
-    listBoards(uid, abort.signal).then(value => { if (!abort.signal.aborted) setBoards(value) })
-      .catch(error => { if (!abort.signal.aborted) setFailure(errorText(error, 'Could not load your boards.')) })
-    return () => abort.abort()
-  }, [uid, invite, board, reload])
-  useEffect(() => { setBoards(undefined); setFailure('') }, [uid, invite, board])
-
   async function join() {
     if (!invite || !session || busy) return
     setBusy(true)
-    setFailure('')
+    setError('')
     try {
       const id = await acceptInvite(invite, session)
-      history.replaceState(null, '', '#/cloud')
-      goTo('cloud/' + id)
-    } catch (error) { setFailure(errorText(error, 'Could not join the board.')) }
+      location.replace('#/file/' + id)
+    } catch (error) { setError(errorText(error, 'Could not join the board.')) }
     finally { setBusy(false) }
   }
   return <main className="cloud-home">
     <header className="cloud-home-bar">
-      <button className="cloud-back" onClick={() => goTo('recents')}><span className="brand-mark">{logo}</span><ArrowLeft size={15} /><span>Local files</span></button>
+      <button className="cloud-back" onClick={() => goTo('recents')}><span className="brand-mark">{logo}</span>{session ? <><ArrowLeft size={15} />Files</> : 'Vectorjam'}</button>
       {session && <CloudProfile key={session.user.id} session={session} />}
     </header>
-    {!cloudClient ? <div className="cloud-entry"><Cloud size={28} /><h1>Cloud setup required</h1><p>Configure the Supabase URL and publishable key to connect this build.</p></div> :
+    {!cloudClient ? <div className="cloud-entry"><Cloud size={28} /><h1>Cloud setup required</h1><p>Open the online version or configure the Supabase connection.</p><a className="accent-button" href="https://vectorjam.vercel.app/">Open Vectorjam online</a></div> :
       session === undefined ? <div className="cloud-entry"><LoaderCircle className="cloud-spin" size={25} /><p>Connecting…</p></div> :
-      !session ? <SignIn key={invite ?? board ?? 'cloud'} invite={invite} /> :
+      !session || (session.user.is_anonymous && (profile || invite)) ? <AccountForm key={invite ?? board ?? 'account'} invite={invite} guest={session?.user.is_anonymous} /> :
       invite ? <div className="cloud-entry"><span className="cloud-symbol"><Link size={22} /></span><h1>Board invitation</h1>
         <p>Join as <bdi>{displayName(session)}</bdi>.</p>
         <button className="accent-button" onClick={() => void join()} disabled={busy}>Accept invitation<ArrowRight size={16} /></button>
-        {failure && <p className="cloud-feedback" role="alert">{failure}</p>}
+        {error && <p className="cloud-feedback" role="alert">{error}</p>}
       </div> : board ? <div className="cloud-entry">
         {room.status === 'opening' ? <LoaderCircle className="cloud-spin" size={26} /> : <Shield size={26} />}
-        <h1>{room.status === 'denied' ? 'This board is private' : room.status === 'opening' ? 'Opening board…' : 'Could not open the board'}</h1>
-        <p>{room.status === 'denied' ? 'Ask the owner for a Vectorjam invitation.' : room.detail}</p>
-        <button className="secondary-button" onClick={() => goTo('cloud')}>Cloud boards</button>
+        <h1>{room.status === 'denied' ? 'This board is private or unavailable' : room.status === 'opening' ? 'Opening board…' : 'Could not open the board'}</h1>
+        <p>{room.status === 'denied' ? 'Check the link or ask the owner for a Vectorjam invitation.' : room.detail}</p>
+        <button className="secondary-button" onClick={() => goTo('recents')}>Back to files</button>
         {room.status === 'error' || room.status === 'offline' ? <button className="secondary-button" onClick={onRetry}><RefreshCw size={15} />Retry</button> : null}
-      </div> : <div className="cloud-library">
-        <div className="cloud-library-head">
-          <div><span className="cloud-symbol"><Cloud size={23} /></span><h1>Cloud boards</h1></div>
-          <div className="cloud-actions">
-            <button disabled={publishing} className="secondary-button" onClick={() => picker.current?.click()}><FileUp size={15} />Import board</button>
-            <button disabled={publishing} className="secondary-button" onClick={() => void onCreate('design')}><Plus size={15} />Design</button>
-            <button disabled={publishing} className="accent-button" onClick={() => void onCreate('jam')}><Plus size={16} />Jam board</button>
-          </div>
-        </div>
-        <input ref={picker} type="file" className="hidden-input" aria-label="Import a board file" accept=".vectorjam,.vectorroom,.json" onChange={async event => {
-          const file = event.target.files?.[0]
-          event.target.value = ''
-          if (!file) return
-          setImportError('')
-          try { await onImport(parseDesign(await file.text())) }
-          catch (error) { setImportError(errorText(error, 'Choose a Vectorjam board file.')) }
-        }} />
-        {importError && <p className="cloud-feedback" role="alert">{importError}</p>}
-        {failure ? <div className="cloud-panel"><p role="alert">{failure}</p><button className="secondary-button" onClick={() => setReload(n => n + 1)}>Retry</button></div> :
-          !boards ? <div className="cloud-panel"><LoaderCircle size={19} className="cloud-spin" /> Loading boards…</div> :
-          boards.length ? <ul className="cloud-list">{boards.map(item => <li key={item.id}>
-            <button onClick={() => goTo('cloud/' + item.id)} aria-label={'Open online ' + item.name}>
-              <TypeIcon kind={item.kind} /><strong dir="auto">{item.name}</strong><span>{roleLabel[item.role]}</span>
-              <time dateTime={item.updated_at}>{new Date(item.updated_at).toLocaleDateString()}</time><ArrowRight size={16} />
-            </button></li>)}</ul> :
-            <div className="cloud-panel cloud-empty"><Cloud size={26} /><h2>No online boards yet</h2>
-              <p>Create a board above or open a local file and choose <strong>Copy to cloud</strong> from its menu.</p>
-              <button className="secondary-button" onClick={() => goTo('recents')}><FileUp size={15} />Local files</button>
-            </div>}
+      </div> : <div className="cloud-entry">
+        {failure ? <><Cloud size={25} /><h1>Could not load your files</h1><p role="alert">{failure}</p><button className="secondary-button" onClick={onRetry}><RefreshCw size={15} />Retry</button></> :
+          <><LoaderCircle className="cloud-spin" size={25} /><h1>Opening your workspace…</h1></>}
       </div>}
     {children}
   </main>
