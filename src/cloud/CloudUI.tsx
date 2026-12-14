@@ -5,7 +5,7 @@ import { Dialog } from '../Dialogs'
 import { goTo } from '../library'
 import {
   acceptInvite, canComment, changeMember, cloudClient, comment, displayName, errorText, githubEnabled, readComments,
-  previousGuestSession, requireClient, revokeInvites, roleLabel, shareInvite, type CloudComment, type InviteRole, type Member, type Role,
+  requireClient, revokeInvites, roleLabel, shareInvite, type CloudComment, type InviteRole, type Member, type Role,
 } from './api'
 import type { RoomView } from './room'
 
@@ -33,7 +33,6 @@ export function AccountForm({ invite, guest = false }: { invite?: string; guest?
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [github, setGithub] = useState(false)
-  const [hasPreviousGuest] = useState(() => !guest && Boolean(previousGuestSession()))
   useEffect(() => { void githubEnabled().then(setGithub) }, [])
 
   async function action(run: () => Promise<void>) {
@@ -86,13 +85,6 @@ export function AccountForm({ invite, guest = false }: { invite?: string; guest?
       {message && <p className="cloud-feedback" role="status">{message}</p>}
     </form>
     {!guest && <div className="cloud-auth-modes">
-      {hasPreviousGuest && <button disabled={busy} onClick={() => void action(async () => {
-        const previous = previousGuestSession()
-        if (!previous) throw Error('The previous guest session is unavailable.')
-        const { error } = await requireClient().auth.setSession(previous)
-        if (error) throw error
-        goTo('account')
-      })}>Recover previous guest boards</button>}
       <button disabled={busy} onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setMessage('') }}>
         {mode === 'login' ? 'Create an account' : 'Sign in with email'}
       </button>

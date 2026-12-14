@@ -51,16 +51,6 @@ export function requireClient() {
   return cloudClient
 }
 
-// Offer a way to secure boards from a guest session created by the old app.
-export function previousGuestSession() {
-  try {
-    const previous = JSON.parse(localStorage.getItem('vectorjam:cloud-session') ?? 'null')
-    if (previous?.user?.is_anonymous !== true ||
-      typeof previous.access_token !== 'string' || typeof previous.refresh_token !== 'string') return
-    return { access_token: previous.access_token, refresh_token: previous.refresh_token }
-  } catch { return undefined }
-}
-
 export async function shareInvite(board: string, role: InviteRole) {
   const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('')
   const { error } = await requireClient().rpc('vj_create_invite', { p_board: board, p_role: role, p_token: token })
