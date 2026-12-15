@@ -16,7 +16,7 @@ export type Changes = {
   rename?: { id: string; name: string }
   restore?: Revision
 }
-export type Section = 'recents' | 'drafts' | 'folders' | 'folder' | 'starred' | 'trash' | 'resources' | 'all' | 'shared-files' | 'shared-folders'
+export type Section = 'recents' | 'drafts' | 'folders' | 'folder' | 'starred' | 'trash' | 'resources' | 'all' | 'shared-files' | 'shared-folders' | 'admin'
 export type Route = { section: Section; id?: string }
 export const colors = { Blue: '#709ce2', Violet: '#9976dc', Pink: '#e883ab', Coral: '#f07e61', Gold: '#efb441', Green: '#5fb897', Gray: '#a5b1c4' }
 export const isFolder = (item: Item): item is Folder => item.type === 'folder'
@@ -132,7 +132,7 @@ export function routeFromHash(): Route {
   const [, section, id] = location.hash.split('/')
   switch (section) {
     case 'folder': return { section, id }
-    case 'shared-files': case 'shared-folders':
+    case 'admin': case 'shared-files': case 'shared-folders':
     case 'drafts': case 'all': case 'trash': case 'resources': case 'starred': case 'folders': return { section }
     default: return { section: 'recents' }
   }

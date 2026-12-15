@@ -3,7 +3,7 @@ import {
   ArrowDownToLine, ArrowUpDown, Check, ChevronDown, ChevronRight, CircleHelp, Clock, Cloud, Copy, Ellipsis, ExternalLink,
   File, Files, FolderClosed, FolderInput, FolderOpen, FolderPlus, Grid2X2, History, Import, LayoutGrid,
   LibraryBig, Link2, List, Menu, Moon, Palette, Pencil, Plus, RotateCcw, Search, Share, Star, Sun,
-  Trash2, X, type LucideIcon,
+  ShieldCheck, Trash2, X, type LucideIcon,
 } from 'lucide-react'
 import { FilePreview, TypeIcon } from './FilePreview'
 import { ColorMark } from './ColorMark'
@@ -18,6 +18,7 @@ import { createJam, createSample } from './sample'
 import { importProjects, exportCollection } from './collections'
 import { canEdit, errorText, type Role } from './cloud/api'
 import { loadBoardFile, loadCollection, type Preferences } from './cloud/workspace'
+import { AdminPanel, useAdminAccess } from './cloud/AdminPanel'
 
 type Props = {
   route: Route
@@ -37,7 +38,7 @@ type Props = {
 type MenuAction = { name: string; icon: LucideIcon; run: () => void; danger?: boolean; separator?: boolean; active?: boolean }
 type MenuState = { left: number; top: number; actions: MenuAction[] }
 type Sort = 'viewed' | 'edited' | 'created' | 'name' | 'deleted'
-const labels: Record<Section, string> = { recents: 'Recents', all: 'All files', drafts: 'Drafts', folders: 'All folders', folder: 'Folder', starred: 'Starred', resources: 'Resources', trash: 'Trash', 'shared-files': 'Shared files', 'shared-folders': 'Shared folders' }
+const labels: Record<Section, string> = { recents: 'Recents', all: 'All files', drafts: 'Drafts', folders: 'All folders', folder: 'Folder', starred: 'Starred', resources: 'Resources', trash: 'Trash', 'shared-files': 'Shared files', 'shared-folders': 'Shared folders', admin: 'Admin panel' }
 const sortLabels: Record<Sort, string> = { viewed: 'Last viewed', edited: 'Last modified', created: 'Date created', name: 'Alphabetical', deleted: 'Date deleted' }
 const dragType = 'application/x-vectorjam-items'
 
@@ -110,6 +111,8 @@ export function Dashboard({ route, library, roles, preferences, onPreference, on
   const [order, setOrder] = useState<Sort>()
   const { section } = route
   const term = normalize(query)
+  const inAdmin = section === 'admin' && !term
+  const admin = useAdminAccess(inAdmin)
   const inTrash = section === 'trash'
   const folder = library.locations.find(item => item.id === route.id)
   const foldersOnly = section === 'folders' && !term
@@ -356,7 +359,7 @@ export function Dashboard({ route, library, roles, preferences, onPreference, on
         else { setQuery(''); search.current?.blur() }
         return
       }
-      if (menu) return
+      if (menu || inAdmin) return
       if (cmd && event.code === 'KeyF') {
         event.preventDefault(); setDrawer(window.matchMedia('(max-width: 910px)').matches)
         requestAnimationFrame(() => search.current?.select())
@@ -464,6 +467,7 @@ export function Dashboard({ route, library, roles, preferences, onPreference, on
   }} onDrop={event => {
     if (!event.dataTransfer.files.length) return
     event.preventDefault()
+    if (inAdmin) return
     void importFiles([...event.dataTransfer.files])
   }}>
     {drawer && <button className="lib-overlay" aria-label="Close navigation" onClick={() => setDrawer(false)} />}
@@ -478,6 +482,7 @@ export function Dashboard({ route, library, roles, preferences, onPreference, on
         {query && <button aria-label="Clear search" onClick={() => { setQuery(''); search.current?.focus() }}><X size={14} /></button>}
       </div>
       <nav>{nav('recents', Clock)}{nav('starred', Star)}
+        {admin.access === 'granted' && nav('admin', ShieldCheck)}
       </nav>
       <div className="lib-split" />
       <button className="lib-workspace" onClick={e => showMenu(e, workspaceActions)}>
@@ -508,8 +513,8 @@ export function Dashboard({ route, library, roles, preferences, onPreference, on
           <button onClick={() => visit('folders')} {...dropTarget('folders')}>{workspace}</button>
           {path.slice(0, -1).map(item => <span key={item.id}><ChevronRight size={13} />
             <button onClick={() => visit('folder/' + item.id)} {...dropTarget('crumb' + item.id, item)}>{item.name}</button></span>)}
-        </nav> : <h1>{heading}</h1>}
-        {!inTrash && <div className="lib-create">
+        </nav> : <h1>{inAdmin && admin.access !== 'granted' ? 'Vectorjam' : heading}</h1>}
+        {!inTrash && !inAdmin && <div className="lib-create">
           {hasHeader ? <>
             {activeFolder ? <button className="lib-primary" onClick={event => showMenu(event, creation())}><Plus size={16} />Create<ChevronDown size={12} /></button>
               : <button className="lib-primary" onClick={createFolder}><Plus size={16} />Folder</button>}
@@ -522,6 +527,7 @@ export function Dashboard({ route, library, roles, preferences, onPreference, on
           </>}
         </div>}
       </header>
+      {inAdmin ? <AdminPanel {...admin} /> : <>
       {legacyAvailable && <div className="lib-migration">
         <p>Files from the previous version are available to import.</p>
         <button className="secondary-button" onClick={() => setModal({ action: 'legacy' })}><Import size={15} />Import previous files</button>
@@ -559,6 +565,7 @@ export function Dashboard({ route, library, roles, preferences, onPreference, on
           : <><Files /><h2>{activeFolder ? 'This folder is empty' : recents ? 'No recent files' : 'No files yet'}</h2>
             <button className="secondary-button" onClick={() => blank('jam')}><Plus size={15} />New Jam board</button></>}
       </div>}
+      </>}
     </main>
     {picked.length > 0 && <div className="lib-bulk" role="group" aria-label="Selection actions">
       <span>{picked.length} selected</span>
