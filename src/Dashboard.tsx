@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react'
 import {
-  ArrowDownToLine, ArrowUpDown, Check, ChevronDown, ChevronRight, CircleHelp, Clock, Cloud, Copy, Ellipsis, ExternalLink,
+  ArrowDownToLine, ArrowUpDown, Check, ChevronDown, ChevronRight, CircleHelp, Clock, Copy, Ellipsis, ExternalLink,
   File, Files, FolderClosed, FolderInput, FolderOpen, FolderPlus, Grid2X2, History, Import, LayoutGrid,
   LibraryBig, Link2, List, Menu, Moon, Palette, Pencil, Plus, RotateCcw, Search, Share, Star, Sun,
   ShieldCheck, Trash2, X, type LucideIcon,
@@ -253,7 +253,7 @@ export function Dashboard({ route, library, roles, preferences, onPreference, on
       { name: 'Design', icon: Files, run: () => blank('design', parent) },
       { name: 'Jam board', icon: LayoutGrid, run: () => blank('jam', parent) },
       { name: 'Folder', icon: FolderPlus, run: () => setModal({ action: 'folder', parent }) },
-      ...(parent === folder?.id ? [{ name: 'Import', icon: Import, run: () => input.current?.click(), separator: true }] : []),
+      ...(parent === folder?.id ? [{ name: 'Import from device', icon: Import, run: () => input.current?.click(), separator: true }] : []),
     ]
   }
   function itemMenu(event: MouseEvent, item: Item, context = false) {
@@ -458,9 +458,9 @@ export function Dashboard({ route, library, roles, preferences, onPreference, on
   const createFolder = () => setModal({ action: 'folder', parent: folder?.id })
   const workspaceActions: MenuAction[] = [
     { name: 'Rename workspace', icon: Pencil, run: () => setModal({ action: 'workspace' }) },
-    { name: 'Export workspace', icon: ArrowDownToLine, run: () => setModal({ action: 'share' }) },
-    { name: 'Import previous browser files', icon: Import, run: () => setModal({ action: 'legacy' }) },
-    { name: 'Managing files', icon: CircleHelp, run: () => setModal({ action: 'help' }) },
+    { name: 'Download workspace files', icon: ArrowDownToLine, run: () => setModal({ action: 'share' }) },
+    { name: 'Upload old browser files', icon: Import, run: () => setModal({ action: 'legacy' }) },
+    { name: 'File management help', icon: CircleHelp, run: () => setModal({ action: 'help' }) },
   ]
   return <div className="library" data-drawer={drawer} data-selecting={!!picked.length} onDragOver={event => {
     if (event.dataTransfer.types.includes('Files')) event.preventDefault()
@@ -499,8 +499,8 @@ export function Dashboard({ route, library, roles, preferences, onPreference, on
           <bdi>{item.name}</bdi></button>)}
         {!stars.length && <span>Star a file or folder to pin it here.</span>}
       </div>}
-      <button className="lib-storage" onClick={() => setModal({ action: 'share' })} title="Export workspace">
-        <Cloud size={16} /><span>Saved to your account</span><ArrowDownToLine size={15} />
+      <button className="lib-storage" onClick={() => setModal({ action: 'share' })}>
+        <ArrowDownToLine size={16} /><span>Download workspace files</span>
       </button>
       <div className="lib-account">{profile}</div>
     </aside>
@@ -518,19 +518,19 @@ export function Dashboard({ route, library, roles, preferences, onPreference, on
           {hasHeader ? <>
             {activeFolder ? <button className="lib-primary" onClick={event => showMenu(event, creation())}><Plus size={16} />Create<ChevronDown size={12} /></button>
               : <button className="lib-primary" onClick={createFolder}><Plus size={16} />Folder</button>}
-            <button className="lib-outline" onClick={() => setModal({ action: 'share', item: activeFolder })}>{activeFolder ? 'Share' : 'Export'}</button>
+            <button className="lib-outline" onClick={() => setModal({ action: 'share', item: activeFolder })}>{activeFolder ? 'Share' : 'Download workspace files'}</button>
           </> : <>
             <button aria-label="New Design file" onClick={() => blank('design')}><TypeIcon kind="design" />Design</button>
             <button aria-label="New Jam board" onClick={() => blank('jam')}><TypeIcon kind="jam" />Jam board</button>
             <button aria-label="New folder" onClick={createFolder}><FolderPlus className="lib-folder-plus" size={16} />Folder</button>
-            <button aria-label="Import files" onClick={() => input.current?.click()}><Import size={15} />Import</button>
+            <button onClick={() => input.current?.click()}><Import size={15} />Import from device</button>
           </>}
         </div>}
       </header>
       {inAdmin ? <AdminPanel {...admin} /> : <>
       {legacyAvailable && <div className="lib-migration">
-        <p>Files from the previous version are available to import.</p>
-        <button className="secondary-button" onClick={() => setModal({ action: 'legacy' })}><Import size={15} />Import previous files</button>
+        <p>This browser still has files saved by an older version of Vectorjam.</p>
+        <button className="secondary-button" onClick={() => setModal({ action: 'legacy' })}><Import size={15} />Upload old browser files</button>
       </div>}
       <div className={'lib-toolbar' + (hasHeader ? ' lib-big' : '')}>
         {hasHeader ? <div className="lib-folder-title">

@@ -206,10 +206,10 @@ export function LibraryDialog({ modal, library, close, onChange, notify, workspa
     const item = modal.item
     const url = new URL(location.href)
     if (item) url.hash = '/' + item.type + '/' + item.id
-    return <Dialog title={item ? 'Share a copy' : 'Export workspace'} close={close} className="library-dialog">
+    return <Dialog title={item ? 'Share a copy' : 'Download workspace files'} close={close} className="library-dialog">
       <div className="lib-body">
         <strong dir="auto">{item?.name ?? workspace}</strong>
-        <p>{item ? 'Send an editable copy. After import, the recipient can find it in Recents → Shared ' + item.type + 's.' : 'Download all active files and folders together. Trash and version history remain in your online workspace.'}</p>
+        <p>{item ? 'Send an editable copy. After import, the recipient can find it in Recents → Shared ' + item.type + 's.' : 'Save a .vectorjam copy of your active workspace files and folders to this device. Trash and version history remain in your online account.'}</p>
         {shareFile && navigator.canShare?.({ files: [shareFile] }) && <button className="accent-button" onClick={async () => {
           try { await navigator.share({ files: [shareFile] }) }
           catch (error) { if (!(error instanceof DOMException && error.name === 'AbortError')) setError('Could not share this file. Download a copy to send it manually.') }
@@ -218,10 +218,10 @@ export function LibraryDialog({ modal, library, close, onChange, notify, workspa
           if (shareFile) { downloadPortable(shareFile); return }
           setPending(true)
           try { exportCollection(await loadCollection(library)) }
-          catch (error) { setError(errorText(error, 'Could not export your workspace.')) }
+          catch (error) { setError(errorText(error, 'Could not download workspace files.')) }
           finally { setPending(false) }
         }}>
-          <ArrowDownToLine size={16} />Download {item?.type ?? 'workspace'}
+          <ArrowDownToLine size={16} />Download {item?.type ?? '.vectorjam'}
         </button>
         {item && <>
           <p>People with access can open this link on any device. Downloaded copies are separate files.</p>
@@ -236,7 +236,7 @@ export function LibraryDialog({ modal, library, close, onChange, notify, workspa
     </Dialog>
   }
 
-  if (modal.action === 'legacy') return form('Import previous browser files', 'Import to my account', <p>
+  if (modal.action === 'legacy') return form('Upload old browser files', 'Upload to my account', <p>
     Upload the files, folders and version history saved by the old app on this browser and address. You can retry the import without making duplicates.
   </p>, () => {
     setPending(true)
@@ -245,7 +245,7 @@ export function LibraryDialog({ modal, library, close, onChange, notify, workspa
       .catch(error => setError(errorText(error, 'Could not read the older files.'))).finally(() => setPending(false))
   })
 
-  return <Dialog title="Managing your files" close={close} className="library-dialog">
+  return <Dialog title="File management help" close={close} className="library-dialog">
     <div className="lib-body">
       <p>Files, folders and version history are saved to your account. Sign in on another device to open the same workspace.</p>
       <p>Click to open. Right-click for more actions. Drag files onto folders, Starred or Drafts.</p>
