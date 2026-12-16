@@ -1,4 +1,4 @@
-import { boundingBox, identity, inverse, isCanvasContainer, nodeMatrix, round, transform, type ConnectorEnd, type ConnectorRoute, type Located, type Matrix, type Point, type SceneNode } from './model'
+import { boundingBox, identity, inverse, isCanvasContainer, nodeMatrix, round, transform, type ConnectorEnd, type ConnectorRoute, type Located, type Matrix, type Point, type SceneNode } from './model.js'
 
 export const connectorRoutes: { id: ConnectorRoute; label: string }[] = [
   { id: 'elbow', label: 'Elbow connector' }, { id: 'curve', label: 'Curved connector' }, { id: 'straight', label: 'Straight connector' },

@@ -1,4 +1,4 @@
-import { makeNode, type Box, type SceneNode } from './model'
+import { makeNode, type Box, type SceneNode } from './model.js'
 
 export const tableLimit = { rows: 100, columns: 30, characters: 2000 }
 export const defaultTable = { w: 450, h: 156 }

@@ -1,4 +1,4 @@
-import { uid, type DesignFile } from './model'
+import { uid, type DesignFile } from './model.js'
 
 export type FileKind = 'jam' | 'design'
 type Place = { id: string; parent?: string; created: number; starred?: boolean; trashed?: number; received?: boolean }

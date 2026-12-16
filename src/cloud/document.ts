@@ -1,6 +1,6 @@
 import * as Y from 'yjs'
-import { type DesignFile, type SceneNode, type Page } from '../model'
-import { decodeDesign } from '../storage'
+import { type DesignFile, type SceneNode, type Page } from '../model.js'
+import { decodeDesign } from '../storage.js'
 
 export const localEdit = Symbol('local edit')
 export const remoteEdit = Symbol('remote edit')

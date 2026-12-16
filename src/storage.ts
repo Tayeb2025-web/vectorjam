@@ -1,7 +1,7 @@
-import { syncConnectors } from './connectors'
-import { fileEntry, type Changes, type Entry, type Revision } from './library'
-import { readCells } from './tables'
-import { angle, applyLayouts, clamp, fonts, isTextLayer, makeNode, sceneIndex, stickyColors, uid, type ConnectorEnd, type DesignFile, type Layout, type NodeType, type Page, type SceneNode, type Vertex } from './model'
+import { syncConnectors } from './connectors.js'
+import { fileEntry, type Changes, type Entry, type Revision } from './library.js'
+import { readCells } from './tables.js'
+import { angle, applyLayouts, clamp, fonts, isTextLayer, makeNode, sceneIndex, stickyColors, uid, type ConnectorEnd, type DesignFile, type Layout, type NodeType, type Page, type SceneNode, type Vertex } from './model.js'
 
 // Open the old stores only when they already exist. Fresh accounts never create a browser database.
 export function openLegacyDatabase(name: string): Promise<IDBDatabase | undefined> {

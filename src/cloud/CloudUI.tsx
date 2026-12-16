@@ -2,6 +2,7 @@ import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'reac
 import type { Session } from '@supabase/supabase-js'
 import { ArrowLeft, ArrowRight, Cloud, Copy, Eye, EyeOff, Github, KeyRound, Link, LoaderCircle, MessageSquare, RefreshCw, Shield, Trash2 } from 'lucide-react'
 import { ColorMark } from '../ColorMark'
+import { authorization } from './mcpOAuth'
 import { Dialog } from '../Dialogs'
 import { goTo } from '../library'
 import {
@@ -21,6 +22,7 @@ export function useCloudAuth() {
 }
 
 export function AccountForm({ invite, guest = false }: { invite?: string; guest?: boolean }) {
+  const connecting = !guest && !invite && authorization(location.search)
   const passwordId = useId()
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -66,10 +68,11 @@ export function AccountForm({ invite, guest = false }: { invite?: string; guest?
   return <div className="cloud-entry">
     <ColorMark />
     <h1>{guest ? 'Secure your guest account' : invite ? 'Join a shared board' : 'Sign in to Vectorjam'}</h1>
+    {connecting && <p>Sign in to review an MCP request from {connecting.label}. You choose what to share next.</p>}
     {guest && <p>Link a sign-in method to keep access to your boards on other devices.</p>}
     {github && <button className="accent-button cloud-oauth" disabled={busy} onClick={() => void action(async () => {
       const auth = requireClient().auth
-      const options = { redirectTo: location.origin }
+      const options = { redirectTo: connecting ? location.origin + '/' + location.search : location.origin }
       const result = guest ? await auth.linkIdentity({ provider: 'github', options }) : await auth.signInWithOAuth({ provider: 'github', options })
       if (result.error) throw result.error
     })}><Github size={17} />{guest ? 'Link GitHub' : 'Continue with GitHub'}</button>}

@@ -3,7 +3,7 @@ import {
   ArrowDownToLine, ArrowUpDown, Check, ChevronDown, ChevronRight, CircleHelp, Clock, Copy, Ellipsis, ExternalLink,
   File, Files, FolderClosed, FolderInput, FolderOpen, FolderPlus, Grid2X2, History, Import, LayoutGrid,
   LibraryBig, Link2, List, Menu, Moon, Palette, Pencil, Plus, RotateCcw, Search, Share, Star, Sun,
-  ShieldCheck, Trash2, X, type LucideIcon,
+  Plug, ShieldCheck, Trash2, X, type LucideIcon,
 } from 'lucide-react'
 import { FilePreview, TypeIcon } from './FilePreview'
 import { ColorMark } from './ColorMark'
@@ -19,6 +19,7 @@ import { importProjects, exportCollection } from './collections'
 import { canEdit, errorText, type Role } from './cloud/api'
 import { loadBoardFile, loadCollection, type Preferences } from './cloud/workspace'
 import { AdminPanel, useAdminAccess } from './cloud/AdminPanel'
+import { Connections } from './cloud/Connections'
 
 type Props = {
   route: Route
@@ -104,6 +105,7 @@ export function Dashboard({ route, library, roles, preferences, onPreference, on
   const [over, setOver] = useState('')
   const [menu, setMenu] = useState<MenuState>()
   const [modal, setModal] = useState<LibraryModal>()
+  const [connections, setConnections] = useState(() => new URLSearchParams(location.search).has('response_type'))
   const search = useRef<HTMLInputElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const main = useRef<HTMLElement>(null)
@@ -350,7 +352,7 @@ export function Dashboard({ route, library, roles, preferences, onPreference, on
 
   useEffect(() => {
     function shortcuts(event: KeyboardEvent) {
-      if (event.defaultPrevented || modal) return
+      if (event.defaultPrevented || modal || connections) return
       const cmd = event.ctrlKey || event.metaKey
       if (event.key === 'Escape') {
         if (menu) setMenu(undefined)
@@ -482,6 +484,7 @@ export function Dashboard({ route, library, roles, preferences, onPreference, on
         {query && <button aria-label="Clear search" onClick={() => { setQuery(''); search.current?.focus() }}><X size={14} /></button>}
       </div>
       <nav>{nav('recents', Clock)}{nav('starred', Star)}
+        <button className="lib-nav" onClick={() => { setDrawer(false); setConnections(true) }}><Plug size={16} />AI connections</button>
         {admin.access === 'granted' && nav('admin', ShieldCheck)}
       </nav>
       <div className="lib-split" />
@@ -581,6 +584,7 @@ export function Dashboard({ route, library, roles, preferences, onPreference, on
     </div>}
     <button className="lib-help" aria-label="Help" title="Help" onClick={() => setModal({ action: 'help' })}>?</button>
     {menu && <ContextMenu menu={menu} close={() => setMenu(undefined)} />}
+    {connections && <Connections files={library.live.filter(isFile)} roles={roles} close={() => setConnections(false)} />}
     {modal && <LibraryDialog modal={modal} library={library} workspace={workspace} onWorkspace={savePreference('workspace')} roles={roles} onImportLegacy={onImportLegacy}
       close={() => setModal(undefined)} onChange={onChange} notify={notify} onCreated={created => visit(created.parent ? 'folder/' + created.parent : 'folders')} />}
     <input className="hidden-input" aria-label="Choose project files" ref={input} multiple type="file" accept=".vectorjam,.vectorroom,.json,application/json" onChange={event => {

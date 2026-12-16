@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react'
-import { cellBox, cellFont } from './tables'
-import { fontCss, nodeMatrix, round, stickySize, vectorPath, type SceneNode } from './model'
+import { cellBox, cellFont } from './tables.js'
+import { fontCss, nodeMatrix, round, stickySize, vectorPath, type SceneNode } from './model.js'
 
 let measureContext: CanvasRenderingContext2D | null | undefined
 export function textStyle(node: SceneNode): CSSProperties {
@@ -37,7 +37,7 @@ function textFlow(node: SceneNode) {
   const maxWidth = node.w - inset * 2
   const fallback = textDirection(text)
   const lines: { text: string; direction: 'rtl' | 'ltr' }[] = []
-  measureContext ??= document.createElement('canvas').getContext('2d')
+  if (typeof document !== 'undefined') measureContext ??= document.createElement('canvas').getContext('2d')
   if (measureContext) measureContext.font = `${style.fontWeight} ${fontSize}px ${style.fontFamily}`
   const width = (value: string) => {
     const length = Array.from(value).length
