@@ -1,5 +1,7 @@
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { createServer } from 'vite'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -12,6 +14,53 @@ after(() => vite.close())
 const { default: api } = await vite.ssrLoadModule('/api/mcp.ts')
 const { default: register } = await vite.ssrLoadModule('/api/register.ts')
 const { authorization, resource } = await vite.ssrLoadModule('/src/cloud/mcpOAuth.ts')
+const { desktopApps, claudeConnector, commands } = await vite.ssrLoadModule('/src/cloud/mcpLaunch.ts')
+
+test('app launch links carry only public setup instructions and the official connector URL', () => {
+  const [codex,claude] = desktopApps
+  for (const [app,base,key] of [[codex,'codex://new','prompt'],[claude,'claude://code/new','q']]) {
+    const url = new URL(app.href)
+    assert.equal(app.href.split('?')[0],base)
+    assert.deepEqual([...url.searchParams.keys()],[key])
+    assert.ok(url.searchParams.get(key).includes(commands[app.id]))
+    assert.ok(commands[app.id].endsWith(' '+resource))
+    assert.doesNotMatch(app.href,/vj_|access_token|refresh_token|bearer|boardId/i)
+  }
+  const web = new URL(claudeConnector)
+  assert.equal(web.origin + web.pathname,'https://claude.ai/customize/connectors')
+  assert.deepEqual(Object.fromEntries(web.searchParams),{
+    modal:'add-custom-connector',connectorName:'Vectorjam',connectorUrl:resource,
+  })
+})
+
+test('quick and manual setup share the dashboard, and never replace consent', async () => {
+  const { Connections } = await vite.ssrLoadModule('/src/cloud/Connections.tsx')
+  const render = () => renderToStaticMarkup(createElement(Connections,{files:[],roles:new Map(),close:()=>{}}))
+  const prev = globalThis.location
+  try {
+    globalThis.location = {search:''}
+    const html = render()
+    assert.match(html,/aria-selected="true"[^>]*>Quick connect/)
+    assert.match(html,/aria-selected="false"[^>]*>Manual setup/)
+    for (const app of desktopApps) {
+      assert.ok(html.includes(app.href))
+      assert.ok(html.includes('/mcp/'+app.id+'-color.svg'))
+      assert.ok(html.includes(commands[app.id]))
+    }
+    assert.match(html,/New token/)
+    const redirect_uri='https://claude.ai/api/mcp/auth_callback'
+    const response=await register.fetch(new Request(resource,{method:'POST',body:JSON.stringify({redirect_uris:[redirect_uri]})}))
+    const { client_id }=await response.json()
+    globalThis.location.search='?'+new URLSearchParams({redirect_uri,client_id,resource,response_type:'code',
+      code_challenge_method:'S256',code_challenge:'x'.repeat(43)})
+    const consent=render()
+    assert.match(consent,/Allow access/)
+    assert.doesNotMatch(consent,/Quick connect|New token|codex:\/\//)
+  } finally {
+    if (prev === undefined) delete globalThis.location
+    else globalThis.location = prev
+  }
+})
 
 test('registration binds the exact callback and requires PKCE and a valid resource', async () => {
   const registerOne = uri => register.fetch(new Request(resource, {
